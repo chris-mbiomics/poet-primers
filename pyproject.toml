@@ -52,5 +52,5 @@ strict = true
 files = ["src/poet_primers"]
 
 [[tool.mypy.overrides]]
-module = ["waitress", "webview"]
+module = ["waitress", "webview", "webview.*"]
 ignore_missing_imports = true

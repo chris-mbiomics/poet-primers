@@ -45,6 +45,38 @@ def _gui() -> Literal["qt"] | None:
     return None
 
 
+def _patch_qt_permissions() -> None:
+    """Fix pywebview's Qt permission handler, which aborts the app under PyQt6.
+
+    pywebview (up to at least 6.2) answers QtWebEngine permission requests with
+    ``setFeaturePermission(url, feature, 1)``; PyQt6 rejects the bare int, and the
+    TypeError raised inside the Qt slot aborts the process. ``navigator.clipboard``
+    triggers such a request, so every Copy button crashed the AppImage. Replace the
+    handler with one that passes real enum members: grant clipboard access (the
+    page's Copy buttons) and deny everything else (camera, microphone, location…).
+    """
+    try:
+        from webview.platforms import qt
+    except Exception:  # Qt bindings missing or broken: pywebview reports that itself
+        return
+    page = getattr(getattr(qt, "BrowserView", None), "WebPage", None)
+    if page is None or not hasattr(page, "onFeaturePermissionRequested"):
+        return
+    feature_enum = qt.QWebPage.Feature
+    policy = qt.QWebPage.PermissionPolicy
+    allowed = {getattr(feature_enum, "ClipboardReadWrite", None)} - {None}
+
+    def on_feature_permission_requested(self: Any, url: Any, feature: Any) -> None:
+        granted = feature in allowed
+        self.setFeaturePermission(
+            url,
+            feature,
+            policy.PermissionGrantedByUser if granted else policy.PermissionDeniedByUser,
+        )
+
+    page.onFeaturePermissionRequested = on_feature_permission_requested
+
+
 class _Api:
     """Methods exposed to the page as ``window.pywebview.api``."""
 
@@ -113,7 +145,10 @@ def run_window(port: int) -> int:
         )
         storage = _data_dir()
         storage.mkdir(parents=True, exist_ok=True)
-        webview.start(gui=_gui(), private_mode=False, storage_path=str(storage))
+        gui = _gui()
+        if gui == "qt":
+            _patch_qt_permissions()
+        webview.start(gui=gui, private_mode=False, storage_path=str(storage))
     finally:
         server.shutdown()
         thread.join(timeout=5)
