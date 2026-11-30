@@ -717,6 +717,171 @@
     });
   }
 
+  // ------------------------------------------------------------ duplex Tm
+
+  const DUPLEX_KEY = "poet.duplex.v1";
+  const HYBRID_NAMES = { "dna/dna": ["DNA", "DNA"], "dna/rna": ["DNA", "RNA"], "rna/dna": ["RNA", "DNA"], "rna/rna": ["RNA", "RNA"] };
+
+  function curveSvg(data, width) {
+    const W = Math.max(320, width || 700), H = 220;
+    const left = 40, right = 14, top = 14, bottom = 30;
+    const pw = W - left - right, ph = H - top - bottom;
+    const pts = data.curve;
+    const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+    const x = (t) => left + ((t - t0) / (t1 - t0)) * pw;
+    const y = (f) => top + ph * (1 - f);
+    const yTicks = [0, 0.5, 1]
+      .map((f) => `<line class="grid" x1="${left}" x2="${left + pw}" y1="${y(f)}" y2="${y(f)}"/><text x="${left - 5}" y="${y(f) + 3.5}" text-anchor="end">${f.toFixed(1)}</text>`)
+      .join("");
+    const xTicks = [];
+    for (let t = Math.ceil(t0 / 10) * 10; t <= t1; t += 10) {
+      xTicks.push(`<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${top + ph}"/><text x="${x(t)}" y="${top + ph + 14}" text-anchor="middle">${t}</text>`);
+    }
+    const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.fraction).toFixed(1)}`).join("");
+    const tm = data.thermo.tm;
+    const tmMark = tm >= t0 && tm <= t1
+      ? `<line class="tm-line" x1="${x(tm)}" x2="${x(tm)}" y1="${top}" y2="${top + ph}"/><circle class="tm-dot" cx="${x(tm)}" cy="${y(0.5)}" r="3.5"/>
+         <text class="tm-label" x="${x(tm) + (x(tm) > left + pw - 90 ? -6 : 6)}" y="${top + 11}" text-anchor="${x(tm) > left + pw - 90 ? "end" : "start"}">Tm ${tm.toFixed(1)} °C</text>`
+      : "";
+    return `<svg class="curve-plot" viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Melting curve">
+      ${yTicks}${xTicks.join("")}<path class="curve" d="${path}"/>${tmMark}
+      <text x="${left + pw / 2}" y="${H - 3}" text-anchor="middle">temperature (°C)</text>
+      <text transform="translate(11 ${top + ph / 2}) rotate(-90)" text-anchor="middle">fraction in duplex</text></svg>`;
+  }
+
+  function initDuplex() {
+    const panel = $("#tab-duplex");
+    const form = $("form", panel);
+    const box = $('[data-role="details"]', panel);
+    let result = null;
+
+    const prefsConditions = () => {
+      const { oligo_nm, monovalent_mm, mg_mm, dntp_mm } = state.prefs.conditions;
+      return { oligo_nm, monovalent_mm, mg_mm, dntp_mm };
+    };
+    // The salt correction method is a global preference, not a field of this tab.
+    const saltCorrection = () => state.prefs.conditions.salt_correction ?? state.defaults.conditions.salt_correction;
+    fillForm(form, { sequence: "", hybrid: "dna/dna", rna_dna_params: "sugimoto1995", opposite: "C", dmso_percent: 0, conditions: prefsConditions() });
+    const saved = storageGet(DUPLEX_KEY);
+    if (saved && typeof saved === "object") fillForm(form, saved);
+    // Show the RNA/DNA parameter choice only for hybrids; RNA inosines can only face C.
+    const syncHybrid = () => {
+      const hybrid = field(panel, "hybrid").value;
+      $('[data-role="rna-dna-params"]', panel).hidden = !["dna/rna", "rna/dna"].includes(hybrid);
+      const opposite = field(panel, "opposite");
+      $$("option", opposite).forEach((o) => (o.disabled = hybrid === "rna/rna" && o.value !== "C"));
+      if (opposite.selectedOptions[0]?.disabled) opposite.value = "C";
+    };
+    syncHybrid();
+    field(panel, "hybrid").addEventListener("change", syncHybrid);
+    const save = () => storageSet(DUPLEX_KEY, readForm(form));
+    form.addEventListener("input", save);
+    form.addEventListener("change", save);
+    $('[data-action="duplex-prefs"]', panel).addEventListener("click", () => {
+      fillForm(form, { conditions: prefsConditions() });
+      save();
+      if (result) run(null);
+    });
+
+    const tile = (label, value, note = "") =>
+      `<div class="tile"><span class="label">${label}</span><span class="value">${value}</span>${note ? `<span class="note">${note}</span>` : ""}</div>`;
+    const inosineHtml = (seq) => escapeHtml(seq).replace(/I/g, '<span class="ino">I</span>');
+
+    function render() {
+      const { data } = result;
+      const [oligoType, targetType] = HYBRID_NAMES[data.hybrid];
+      const t = data.thermo;
+      const bonds = [...data.oligo].map((b) => (b === "I" ? "·" : "|")).join("");
+      const target = [...data.target].map((b, i) => (data.oligo[i] === "I" ? `<span class="ino">${b}</span>` : b)).join("");
+      const conditions =
+        `${fmt(data.oligo_nm, 0)} nM oligo · ` +
+        (data.salt_correction === "owczarzy"
+          ? "Owczarzy salt correction"
+          : `Na⁺ equivalent ${fmt(data.sodium_equivalent * 1000, 1)} mM`) +
+        (data.dmso_percent ? ` · ${fmt(data.dmso_percent, 1)} % DMSO` : "") +
+        (data.self_complementary ? " · self-complementary" : "");
+      let inosine = "";
+      if (data.inosines) {
+        const rows = data.partners
+          .map((p) => `<tr${p.base === data.opposite ? ' aria-selected="true"' : ""}><td class="seq">I·${targetType === "RNA" && p.base === "T" ? "U" : p.base}</td>
+            <td class="num">${fmt(p.thermo.tm, 1)}</td><td class="num">${fmt(p.thermo.dg37, 2)}</td><td class="num">${fmt(p.thermo.dh, 1)}</td><td class="num">${fmt(p.thermo.ds, 1)}</td></tr>`)
+          .join("");
+        const spread = data.combination_tm
+          ? `<p class="muted">Over all ${data.combinations.toLocaleString()} combinations of opposing bases: Tm ${fmt(data.combination_tm.min, 1)} / ${fmt(data.combination_tm.avg, 1)} / ${fmt(data.combination_tm.max, 1)} °C (min / avg / max).</p>`
+          : data.inosines > 1 ? `<p class="muted">Too many inosines to list every combination of opposing bases.</p>` : "";
+        inosine = `<div class="inosine">
+          <h3>Inosine pairs</h3>
+          <p class="muted">${data.inosines} inosine${data.inosines === 1 ? "" : "s"}, each facing the base shown (${data.hybrid === "rna/rna" ? "Wright et al. 2018; only I·C pairs have RNA parameters" : "Watkins &amp; SantaLucia 2005"}).</p>
+          <div class="table-wrap"><table class="results-table partners">
+            <thead><tr><th>Pair</th><th>Tm (°C)</th><th>ΔG₃₇ (kcal/mol)</th><th>ΔH (kcal/mol)</th><th>ΔS (cal/K·mol)</th></tr></thead>
+            <tbody>${rows}</tbody></table></div>${spread}
+        </div>`;
+      }
+      box.innerHTML = `
+        <div class="detail-head"><h2>${oligoType} oligo on ${targetType} target</h2><span class="spacer"></span>
+          <span class="muted">${data.length} nt · ${fmt(data.gc, 1)} % GC${data.rna_dna_params ? ` · ${data.rna_dna_params === "banerjee2020" ? "Banerjee 2020" : "Sugimoto 1995"} parameters` : ""}</span></div>
+        ${data.notes.map((n) => `<p class="warning">${escapeHtml(n)}</p>`).join("")}
+        <div class="tiles">
+          ${tile("Tm (°C)", fmt(t.tm, 1), conditions)}
+          ${tile("ΔG₃₇ (kcal/mol)", fmt(t.dg37, 2))}
+          ${tile("ΔH (kcal/mol)", fmt(t.dh, 1))}
+          ${tile("ΔS (cal/K·mol)", fmt(t.ds, 1), "salt-corrected")}
+        </div>
+        <pre class="duplex-map">5′ ${inosineHtml(data.oligo)} 3′  ${oligoType}\n   ${bonds}\n3′ ${target} 5′  ${targetType}</pre>
+        ${inosine}
+        <div class="curve-wrap" data-role="curve"></div>`;
+      renderCurve();
+    }
+
+    function renderCurve() {
+      const wrap = $('[data-role="curve"]', box);
+      if (wrap) wrap.innerHTML = curveSvg(result.data, wrap.clientWidth);
+    }
+
+    async function run(button) {
+      setStatus(panel, "");
+      await busy(button, async () => {
+        try {
+          const values = readForm(form);
+          const conditions = { ...prefsConditions(), salt_correction: saltCorrection() };
+          for (const [k, v] of Object.entries(values.conditions)) if (v !== null) conditions[k] = v;
+          const body = {
+            sequence: values.sequence,
+            hybrid: values.hybrid,
+            rna_dna_params: values.rna_dna_params,
+            opposite: values.opposite,
+            dmso_percent: values.dmso_percent ?? 0,
+            conditions,
+          };
+          result = { data: await api("/duplex", body) };
+          box.hidden = false;
+          render();
+        } catch (err) {
+          box.hidden = true;
+          setStatus(panel, err.message, "error");
+        }
+      });
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      run(event.submitter);
+    });
+    // Duplex type and inosine partner are quick to recalculate.
+    ["hybrid", "opposite", "rna_dna_params"].forEach((path) =>
+      field(panel, path).addEventListener("change", () => {
+        if (result) run(null);
+      }),
+    );
+    window.addEventListener("resize", () => {
+      if (result && !panel.hidden) renderCurve();
+    });
+    // The curve is sized to its container, which has no width while the tab is hidden.
+    $('.tabs [data-tab="duplex"]').addEventListener("click", () => {
+      if (result) requestAnimationFrame(renderCurve);
+    });
+  }
+
   // ---------------------------------------------------- degenerate primers
 
   const DEGENERATE_KEY = "poet.degenerate.v1";
@@ -1536,6 +1701,7 @@
       if (["pcr", "bisulphite", "qpcr", "sequencing"].includes(panel.dataset.mode)) initDesignPanel(panel);
     });
     initAnalysis();
+    initDuplex();
     initDegenerate();
     initUniversal();
     initSequenceBoxes();

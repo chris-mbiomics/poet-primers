@@ -47,6 +47,7 @@ from ..design import (
     design_qpcr,
     design_sequencing,
 )
+from ..duplex import Hybrid, RnaDnaParams, analyse_duplex
 from ..exons import AlignmentError, map_exons
 from ..features import CpGSettings, Region, find_cpg_islands, find_orf, highlight_regions
 from ..report import (
@@ -178,6 +179,16 @@ class AutoDimerRequest:
 class DegenerateRequest:
     sequence: str = ""
     inosine_threshold: int = 2
+    conditions: Conditions = field(default_factory=Conditions)
+
+
+@dataclass(frozen=True)
+class DuplexRequest:
+    sequence: str = ""
+    hybrid: Hybrid = Hybrid.DNA_DNA
+    opposite: str = "C"
+    dmso_percent: float = 0.0
+    rna_dna_params: RnaDnaParams = RnaDnaParams.SUGIMOTO_1995
     conditions: Conditions = field(default_factory=Conditions)
 
 
@@ -388,6 +399,24 @@ def degenerate_primer() -> Response:
             "replaced": inosine.count("I"),
         },
     )
+
+
+@api.post("/duplex")
+def duplex() -> Response:
+    """Tm of an oligo on a DNA or RNA target, with inosine pairs."""
+    req = build(DuplexRequest, _payload())
+    try:
+        analysis = analyse_duplex(
+            req.sequence,
+            req.hybrid,
+            req.conditions,
+            req.opposite,
+            req.dmso_percent,
+            req.rna_dna_params,
+        )
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    return jsonify(dump(analysis))
 
 
 def _universal_input(

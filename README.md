@@ -23,6 +23,7 @@ and give identical output. What changed is listed under
 - [Getting started](#getting-started)
 - [Designing primers](#designing-primers)
 - [Checking primers you already have](#checking-primers-you-already-have)
+- [Duplex Tm: DNA, RNA, hybrids and inosine](#duplex-tm-dna-rna-hybrids-and-inosine)
 - [Universal primers from an alignment (DegePrime)](#universal-primers-from-an-alignment-degeprime)
 - [Degenerate (wobble) primers](#degenerate-wobble-primers)
 - [Screening a multiplex set (AutoDimer)](#screening-a-multiplex-set-autodimer)
@@ -174,6 +175,43 @@ length, GC, ΔH/ΔS/ΔG and every predicted primer-dimer, using the reaction
 conditions from *Preferences*. Use it to check primers from a paper or an
 older design before ordering.
 
+## Duplex Tm: DNA, RNA, hybrids and inosine
+
+The **Duplex Tm** tab gives the Tm, ΔG₃₇, ΔH and ΔS of one oligo bound to
+its fully complementary target, with a two-state melting curve. Pick the
+oligo and target chemistry (DNA/DNA, DNA/RNA, RNA/DNA or RNA/RNA); T and U
+are read according to the oligo's chemistry. Nearest-neighbour parameters:
+
+| Duplex | Parameters |
+| --- | --- |
+| DNA/DNA | SantaLucia (1998), the same as the rest of POET (1 M NaCl) |
+| RNA/RNA | Zuber et al. (2022), a refit of Xia et al. (1998) whose terminal A·U penalty depends on the neighbouring pair (1 M NaCl) |
+| DNA/RNA, RNA/DNA | Sugimoto et al. (1995), 1 M NaCl, or Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; both looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
+| Inosine in DNA/DNA | Watkins & SantaLucia (2005): I·C, I·A, I·T and I·G, internal positions only |
+| Inosine in RNA/RNA | Wright et al. (2018): I·C only, including terminal positions |
+
+Pick the RNA/DNA set under *RNA/DNA parameters*. Banerjee et al. measured
+their table near physiological salt, where it predicts their hybrids to
+within about 1 °C while Sugimoto's 1 M table plus a salt correction is off by
+about 5 °C. The salt correction is applied relative to 100 mM, so Banerjee is
+best near that concentration and the tab warns when the Na⁺ equivalent is
+outside 50–200 mM.
+
+Adjacent inosines and inosines in RNA/DNA hybrids have no parameters and are
+rejected. For DNA/DNA the table shows the result with every inosine facing
+C, A, T or G, and with two to six inosines the Tm range over every
+combination of opposing bases. RNA inosines can only face C, because the
+I·U parameters (Wright et al. 2007) are not openly available.
+
+The tab has its own oligo, Na⁺/K⁺, Mg²⁺, dNTP and DMSO fields (start from
+*Preferences*, or copy them again with *Use reaction conditions from
+Preferences*). Salt is corrected with the method chosen in *Preferences*;
+both methods were derived for DNA and are only an approximation for
+RNA-containing duplexes. DMSO lowers Tm by 0.6 °C per % (Primer3's default).
+Self-complementary DNA/DNA and RNA/RNA oligos use the symmetry correction and
+C_T instead of C_T/4, so their Tm can differ from *Primer analysis*, which
+keeps PerlPrimer's formula.
+
 ## Universal primers from an alignment (DegePrime)
 
 Primers meant for a whole group of organisms, such as 16S rRNA primers for
@@ -239,8 +277,9 @@ The **Degenerate analysis** tab describes that pool:
    most degenerate codes (3: B, D, H, V and N; 4: N only).
 
 Tm is only calculated for pools of up to 4,096 oligos; %GC is exact for any
-pool size. There are no nearest-neighbour parameters for inosine, so the Tm
-of the inosine primer is not calculated.
+pool size. The Tm of the inosine primer is not calculated here; paste it into
+the *Duplex Tm* tab, which has inosine parameters for internal, non-adjacent
+inosines.
 
 ## Screening a multiplex set (AutoDimer)
 
@@ -278,8 +317,18 @@ The **Preferences** tab holds settings shared by all tabs:
 
 - **Reaction conditions**: primer, Mg²⁺, Na⁺/K⁺ and dNTP concentrations, and
   the temperature for dimer ΔG. Tm uses SantaLucia (1998) nearest-neighbour
-  parameters with the Mg²⁺/dNTP salt correction of von Ahsen et al. (2001).
-  Set these to match your PCR buffer.
+  parameters. Set these to match your PCR buffer.
+- **Salt correction**: *von Ahsen 2001* (the default, as in PerlPrimer)
+  converts Mg²⁺ to a Na⁺ equivalent (free Mg²⁺ taken as Mg²⁺ minus dNTPs)
+  and applies SantaLucia's entropy correction. *Owczarzy 2004/2008* uses the
+  empirical corrections of Owczarzy et al., fitted to melts in buffers with
+  Mg²⁺, Na⁺/K⁺ and dNTPs. They depend on GC content and length, and work out
+  how much Mg²⁺ the dNTPs bind. In typical PCR buffers it is usually the more
+  accurate of the two. Tm and ΔG change everywhere POET reports them;
+  primer-dimer ΔG always uses the von Ahsen Na⁺ equivalent, because the
+  Owczarzy corrections are defined for whole duplexes, not for individual
+  base-pair stacks. The original PerlPrimer only has von Ahsen, so results
+  from *Owczarzy* won't match it.
 - **Primer filters**: the %GC window used by *Exclude by %GC*, and rejection
   of runs (e.g. AAAAA) and repeats (e.g. ATATATAT), with separate settings
   for bisulphite primers.
@@ -450,6 +499,7 @@ src/poet_primers/
   report.py      primer analysis, sequence maps, text reports
   autodimer.py   AutoDimer primer-dimer and hairpin screening of oligo sets
   degenerate.py  degenerate (IUPAC) primer pools, sequence logo data, inosine
+  duplex.py      Tm of DNA/DNA, RNA/RNA and RNA/DNA duplexes, inosine pairs
   universal.py   DegePrime port: alignment trimming, universal degenerate primers
   cli.py         command-line entry point (no command: desktop window)
   desktop.py     standalone desktop window (pywebview) for `serve --window`

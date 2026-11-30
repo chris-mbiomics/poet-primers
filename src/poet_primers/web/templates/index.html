@@ -96,6 +96,7 @@
     <button role="tab" data-tab="qpcr" aria-selected="false">Real-time PCR</button>
     <button role="tab" data-tab="sequencing" aria-selected="false">Sequencing</button>
     <button role="tab" data-tab="analyse" aria-selected="false">Primer analysis</button>
+    <button role="tab" data-tab="duplex" aria-selected="false">Duplex Tm</button>
     <button role="tab" data-tab="universal" aria-selected="false">DegePrime</button>
     <button role="tab" data-tab="degenerate" aria-selected="false">Degenerate analysis</button>
     <button role="tab" data-tab="autodimer" aria-selected="false">AutoDimer</button>
@@ -227,6 +228,63 @@
     <section class="results" aria-live="polite">
       <div class="status" data-role="status"></div>
       <div class="details" data-role="details" hidden></div>
+    </section>
+  </section>
+
+  <!-- Duplex Tm -->
+  <section class="panel" id="tab-duplex" data-mode="duplex" role="tabpanel" hidden>
+    <form class="inputs" novalidate>
+      <fieldset class="card">
+        <legend>Oligo (5′→3′)</legend>
+        <p class="help">The oligo is paired with its fully complementary target. Use A, C, G, T or U; T and U are read according to the oligo's chemistry. I is inosine: in DNA/DNA it may face any base but not sit at either end; in RNA/RNA only I·C pairs have parameters. Inosines may not be adjacent, and RNA/DNA hybrids have no inosine parameters.</p>
+        <label class="field"><span>Oligo</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ATGCGTACGITAGCATGC"></label>
+        <div class="grid two">
+          <label class="field">
+            <span>Duplex (oligo / target)</span>
+            <select data-path="hybrid">
+              <option value="dna/dna">DNA / DNA</option>
+              <option value="dna/rna">DNA / RNA</option>
+              <option value="rna/dna">RNA / DNA</option>
+              <option value="rna/rna">RNA / RNA</option>
+            </select>
+          </label>
+          <label class="field" data-role="rna-dna-params" title="Sugimoto 1995 was measured in 1 M NaCl and is corrected for salt; Banerjee 2020 was measured in 100 mM NaCl and is best near that concentration" hidden>
+            <span>RNA/DNA parameters</span>
+            <select data-path="rna_dna_params">
+              <option value="sugimoto1995">Sugimoto 1995 (1 M NaCl)</option>
+              <option value="banerjee2020">Banerjee 2020 (100 mM NaCl)</option>
+            </select>
+          </label>
+          <label class="field" title="Base on the target strand opposite each inosine">
+            <span>Inosine pairs with</span>
+            <select data-path="opposite">
+              <option value="C">C (most stable)</option>
+              <option value="A">A</option>
+              <option value="T">T</option>
+              <option value="G">G (least stable)</option>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Conditions</legend>
+        <p class="help">Nearest-neighbour parameters: SantaLucia (1998) for DNA/DNA, Zuber et al. (2022) for RNA/RNA, Sugimoto et al. (1995) or Banerjee et al. (2020) for RNA/DNA hybrids, Watkins &amp; SantaLucia (2005) and Wright et al. (2018) for inosine in DNA and RNA. Salt correction as chosen in <em>Preferences</em>, derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
+        <div class="grid">
+          {{ num("conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
+          {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
+          {{ num("conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
+          {{ num("conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
+          {{ num("dmso_percent", "DMSO (%)", "any", 0) }}
+        </div>
+        <div class="row">
+          <button type="button" class="btn ghost small" data-action="duplex-prefs" title="Copy oligo, salt and dNTP concentrations from Preferences">Use reaction conditions from Preferences</button>
+        </div>
+      </fieldset>
+      <button type="submit" class="btn primary">Calculate Tm</button>
+    </form>
+    <section class="results" aria-live="polite">
+      <div class="status" data-role="status"></div>
+      <div class="details duplex" data-role="details" hidden></div>
     </section>
   </section>
 
@@ -419,13 +477,22 @@
     <form class="inputs wide" novalidate>
       <fieldset class="card">
         <legend>Reaction conditions</legend>
-        <p class="help">Used for Tm (SantaLucia 1998) with the salt correction of von Ahsen et al. (2001).</p>
+        <p class="help">Used for Tm (SantaLucia 1998). The von Ahsen et al. (2001) salt correction is PerlPrimer's; Owczarzy et al. (2004, 2008) was fitted to a large set of melts in Mg²⁺, K⁺/Na⁺ and dNTP buffers and is usually more accurate in PCR buffers. Primer-dimer ΔG always uses the von Ahsen Na⁺ equivalent.</p>
         <div class="grid">
           {{ num("conditions.oligo_nm", "Primer (nM)", "any", 0) }}
           {{ num("conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
           {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
           {{ num("conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
           {{ num("conditions.dimer_temp_c", "Dimer ΔG at (°C)", "any") }}
+        </div>
+        <div class="grid two">
+          <label class="field">
+            <span>Salt correction</span>
+            <select data-path="conditions.salt_correction">
+              <option value="von_ahsen">von Ahsen 2001 (PerlPrimer)</option>
+              <option value="owczarzy">Owczarzy 2004/2008</option>
+            </select>
+          </label>
         </div>
       </fieldset>
       <fieldset class="card">

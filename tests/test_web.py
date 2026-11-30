@@ -52,6 +52,7 @@ def test_defaults(client: FlaskClient) -> None:
     assert data["pcr"]["min_tm"] == 57
     assert data["pcr"]["repeats"] == {"enabled": True, "run": 4, "repeat": 3}
     assert data["conditions"]["oligo_nm"] == 200
+    assert data["conditions"]["salt_correction"] == "von_ahsen"
     assert data["autodimer"]["min_score"] == 7
     assert data["autodimer"]["hairpin_min_score"] == 4
 
@@ -207,6 +208,48 @@ def test_degenerate(client: FlaskClient) -> None:
 )
 def test_degenerate_errors(client: FlaskClient, body: dict[str, object], message: str) -> None:
     status, data = post(client, "/degenerate", body)
+    assert status == 400 and message in data["error"]
+
+
+def test_duplex(client: FlaskClient) -> None:
+    body = {"sequence": "atgcgtacgitagcatgc", "opposite": "T", "dmso_percent": 2}
+    status, data = post(client, "/duplex", body)
+    assert status == 200
+    assert data["oligo"] == "ATGCGTACGITAGCATGC" and data["target"][9] == "T"
+    assert [p["base"] for p in data["partners"]] == ["C", "A", "T", "G"]
+    assert data["thermo"] == data["partners"][2]["thermo"]
+    assert data["curve"][0]["fraction"] > 0.99 > 0.01 > data["curve"][-1]["fraction"]
+
+    owc = {"sequence": "ACGTACGGATGC", "conditions": {"salt_correction": "owczarzy"}}
+    status, data = post(client, "/duplex", owc)
+    assert status == 200 and data["salt_correction"] == "owczarzy"
+    body = {"forward": "ACGTACGGATGC", "conditions": owc["conditions"]}
+    status, data = post(client, "/analyse", body)
+    assert status == 200
+
+    status, data = post(client, "/duplex", {"sequence": "ACGUACGGA", "hybrid": "rna/dna"})
+    assert status == 200 and data["oligo"] == "ACGUACGGA" and data["inosines"] == 0
+    assert data["rna_dna_params"] == "sugimoto1995" and data["notes"] == []
+
+    body = {"sequence": "ACGUACGGA", "hybrid": "rna/dna", "rna_dna_params": "banerjee2020"}
+    status, data = post(client, "/duplex", body)
+    assert status == 200 and data["rna_dna_params"] == "banerjee2020"
+    assert data["notes"] == []  # default conditions are near 100 mM Na+ equivalent
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"sequence": "ACGIACG", "hybrid": "rna/dna"}, "RNA/DNA hybrids"),
+        ({"sequence": "ACGIACG", "hybrid": "rna/rna", "opposite": "G"}, "I·C"),
+        ({"sequence": "ACGU", "rna_dna_params": "xia"}, "invalid value"),
+        ({"sequence": "ACGT", "hybrid": "dna/xna"}, "invalid value"),
+        ({"sequence": "ACGTIA", "opposite": "N"}, "Inosine can face"),
+        ({"sequence": "ACGT", "conditions": {"oligo_nm": 0}}, "concentration"),
+    ],
+)
+def test_duplex_errors(client: FlaskClient, body: dict[str, object], message: str) -> None:
+    status, data = post(client, "/duplex", body)
     assert status == 400 and message in data["error"]
 
 
