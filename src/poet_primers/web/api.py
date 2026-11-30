@@ -47,7 +47,7 @@ from ..design import (
     design_qpcr,
     design_sequencing,
 )
-from ..duplex import Hybrid, analyse_duplex
+from ..duplex import Hybrid, RnaDnaParams, analyse_duplex
 from ..exons import AlignmentError, map_exons
 from ..features import CpGSettings, Region, find_cpg_islands, find_orf, highlight_regions
 from ..report import (
@@ -188,6 +188,7 @@ class DuplexRequest:
     hybrid: Hybrid = Hybrid.DNA_DNA
     opposite: str = "C"
     dmso_percent: float = 0.0
+    rna_dna_params: RnaDnaParams = RnaDnaParams.SUGIMOTO_1995
     conditions: Conditions = field(default_factory=Conditions)
 
 
@@ -406,7 +407,12 @@ def duplex() -> Response:
     req = build(DuplexRequest, _payload())
     try:
         analysis = analyse_duplex(
-            req.sequence, req.hybrid, req.conditions, req.opposite, req.dmso_percent
+            req.sequence,
+            req.hybrid,
+            req.conditions,
+            req.opposite,
+            req.dmso_percent,
+            req.rna_dna_params,
         )
     except ValueError as exc:
         raise ApiError(str(exc)) from exc

@@ -184,15 +184,24 @@ are read according to the oligo's chemistry. Nearest-neighbour parameters:
 
 | Duplex | Parameters |
 | --- | --- |
-| DNA/DNA | SantaLucia (1998), the same as the rest of POET |
-| RNA/RNA | Xia et al. (1998), with terminal A·U penalty |
-| DNA/RNA, RNA/DNA | Sugimoto et al. (1995), looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
-| Inosine (I) | Watkins & SantaLucia (2005), DNA/DNA only |
+| DNA/DNA | SantaLucia (1998), the same as the rest of POET (1 M NaCl) |
+| RNA/RNA | Zuber et al. (2022), a refit of Xia et al. (1998) whose terminal A·U penalty depends on the neighbouring pair (1 M NaCl) |
+| DNA/RNA, RNA/DNA | Sugimoto et al. (1995), 1 M NaCl, or Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; both looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
+| Inosine in DNA/DNA | Watkins & SantaLucia (2005): I·C, I·A, I·T and I·G, internal positions only |
+| Inosine in RNA/RNA | Wright et al. (2018): I·C only, including terminal positions |
 
-Inosine parameters exist only for internal inosines that are not next to
-another inosine, so terminal and adjacent inosines are rejected. The table
-shows the result with every inosine facing C, A, T or G; with two to six
-inosines the Tm range over every combination of opposing bases is given too.
+Pick the RNA/DNA set under *RNA/DNA parameters*. Banerjee et al. measured
+their table near physiological salt, where it predicts their hybrids to
+within about 1 °C while Sugimoto's 1 M table plus a salt correction is off by
+about 5 °C. The salt correction is applied relative to 100 mM, so Banerjee is
+best near that concentration and the tab warns when the Na⁺ equivalent is
+outside 50–200 mM.
+
+Adjacent inosines and inosines in RNA/DNA hybrids have no parameters and are
+rejected. For DNA/DNA the table shows the result with every inosine facing
+C, A, T or G, and with two to six inosines the Tm range over every
+combination of opposing bases. RNA inosines can only face C, because the
+I·U parameters (Wright et al. 2007) are not openly available.
 
 The tab has its own oligo, Na⁺/K⁺, Mg²⁺, dNTP and DMSO fields (start from
 *Preferences*, or copy them again with *Use reaction conditions from

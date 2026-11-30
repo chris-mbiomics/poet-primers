@@ -759,9 +759,19 @@
       const { oligo_nm, monovalent_mm, mg_mm, dntp_mm } = state.prefs.conditions;
       return { oligo_nm, monovalent_mm, mg_mm, dntp_mm };
     };
-    fillForm(form, { sequence: "", hybrid: "dna/dna", opposite: "C", dmso_percent: 0, conditions: prefsConditions() });
+    fillForm(form, { sequence: "", hybrid: "dna/dna", rna_dna_params: "sugimoto1995", opposite: "C", dmso_percent: 0, conditions: prefsConditions() });
     const saved = storageGet(DUPLEX_KEY);
     if (saved && typeof saved === "object") fillForm(form, saved);
+    // Show the RNA/DNA parameter choice only for hybrids; RNA inosines can only face C.
+    const syncHybrid = () => {
+      const hybrid = field(panel, "hybrid").value;
+      $('[data-role="rna-dna-params"]', panel).hidden = !["dna/rna", "rna/dna"].includes(hybrid);
+      const opposite = field(panel, "opposite");
+      $$("option", opposite).forEach((o) => (o.disabled = hybrid === "rna/rna" && o.value !== "C"));
+      if (opposite.selectedOptions[0]?.disabled) opposite.value = "C";
+    };
+    syncHybrid();
+    field(panel, "hybrid").addEventListener("change", syncHybrid);
     const save = () => storageSet(DUPLEX_KEY, readForm(form));
     form.addEventListener("input", save);
     form.addEventListener("change", save);
@@ -796,7 +806,7 @@
           : data.inosines > 1 ? `<p class="muted">Too many inosines to list every combination of opposing bases.</p>` : "";
         inosine = `<div class="inosine">
           <h3>Inosine pairs</h3>
-          <p class="muted">${data.inosines} inosine${data.inosines === 1 ? "" : "s"}, each facing the base shown (Watkins &amp; SantaLucia 2005).</p>
+          <p class="muted">${data.inosines} inosine${data.inosines === 1 ? "" : "s"}, each facing the base shown (${data.hybrid === "rna/rna" ? "Wright et al. 2018; only I·C pairs have RNA parameters" : "Watkins &amp; SantaLucia 2005"}).</p>
           <div class="table-wrap"><table class="results-table partners">
             <thead><tr><th>Pair</th><th>Tm (°C)</th><th>ΔG₃₇ (kcal/mol)</th><th>ΔH (kcal/mol)</th><th>ΔS (cal/K·mol)</th></tr></thead>
             <tbody>${rows}</tbody></table></div>${spread}
@@ -804,7 +814,8 @@
       }
       box.innerHTML = `
         <div class="detail-head"><h2>${oligoType} oligo on ${targetType} target</h2><span class="spacer"></span>
-          <span class="muted">${data.length} nt · ${fmt(data.gc, 1)} % GC</span></div>
+          <span class="muted">${data.length} nt · ${fmt(data.gc, 1)} % GC${data.rna_dna_params ? ` · ${data.rna_dna_params === "banerjee2020" ? "Banerjee 2020" : "Sugimoto 1995"} parameters` : ""}</span></div>
+        ${data.notes.map((n) => `<p class="warning">${escapeHtml(n)}</p>`).join("")}
         <div class="tiles">
           ${tile("Tm (°C)", fmt(t.tm, 1), conditions)}
           ${tile("ΔG₃₇ (kcal/mol)", fmt(t.dg37, 2))}
@@ -829,7 +840,14 @@
           const values = readForm(form);
           const conditions = { ...prefsConditions() };
           for (const [k, v] of Object.entries(values.conditions)) if (v !== null) conditions[k] = v;
-          const body = { sequence: values.sequence, hybrid: values.hybrid, opposite: values.opposite, dmso_percent: values.dmso_percent ?? 0, conditions };
+          const body = {
+            sequence: values.sequence,
+            hybrid: values.hybrid,
+            rna_dna_params: values.rna_dna_params,
+            opposite: values.opposite,
+            dmso_percent: values.dmso_percent ?? 0,
+            conditions,
+          };
           result = { data: await api("/duplex", body) };
           box.hidden = false;
           render();
@@ -845,7 +863,7 @@
       run(event.submitter);
     });
     // Duplex type and inosine partner are quick to recalculate.
-    ["hybrid", "opposite"].forEach((path) =>
+    ["hybrid", "opposite", "rna_dna_params"].forEach((path) =>
       field(panel, path).addEventListener("change", () => {
         if (result) run(null);
       }),

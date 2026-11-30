@@ -1,22 +1,31 @@
 """Melting temperature of DNA/DNA, RNA/RNA and RNA/DNA hybrid duplexes.
 
 An oligo (5'→3') is paired with its fully complementary target strand; the
-target may be DNA or RNA. Nearest-neighbour parameters (1 M Na+):
+target may be DNA or RNA. Nearest-neighbour parameters:
 
-* DNA/DNA: SantaLucia (1998) PNAS 95:1460, the same table ``thermo`` uses.
-* RNA/RNA: Xia et al. (1998) Biochemistry 37:14719.
-* RNA/DNA: Sugimoto et al. (1995) Biochemistry 34:11211. The table is
+* DNA/DNA: SantaLucia (1998) PNAS 95:1460, the same table ``thermo`` uses
+  (1 M NaCl).
+* RNA/RNA: Zuber et al. (2022) Nucleic Acids Res. 50:5251 (1 M NaCl), which
+  refits Xia et al. (1998) and makes the terminal A·U penalty depend on the
+  penultimate pair.
+* RNA/DNA: either Sugimoto et al. (1995) Biochemistry 34:11211 (1 M NaCl) or
+  Banerjee et al. (2020) Nucleic Acids Res. 48:12042, with the ΔS values of
+  the 2021 correction (49:10708), measured in 100 mM NaCl. Both tables are
   asymmetric (the RNA strand is not interchangeable with the DNA strand), so
   steps are always looked up on the RNA strand, read 5'→3'.
-* Inosine (DNA/DNA only): Watkins & SantaLucia (2005) Nucleic Acids Res.
-  33:6258, Table 2 (internal I·C, I·A, I·T and I·G pairs). The parameters do
-  not cover terminal inosines or adjacent inosines, so those are rejected.
+* Inosine in DNA/DNA: Watkins & SantaLucia (2005) Nucleic Acids Res. 33:6258,
+  Table 2 (internal I·C, I·A, I·T and I·G pairs; no terminal inosines).
+* Inosine in RNA/RNA: Wright et al. (2018) Nucleic Acids Res. 46:12099,
+  Table 3 (I·C pairs only, including terminal ones).
+* Adjacent inosines are not covered by either set and are rejected; there
+  are no inosine parameters for RNA/DNA hybrids.
 
 Salt is handled as in ``thermo``: the von Ahsen et al. (2001) sodium
 equivalent of the monovalent, Mg2+ and dNTP concentrations, applied with
-SantaLucia's entropy correction. That correction was derived for DNA; it is
-used for RNA-containing duplexes as an approximation. DMSO lowers Tm by
-0.6 °C per % (v/v), the default factor of Primer3.
+SantaLucia's entropy correction relative to the salt concentration the table
+was measured at (1 M, or 100 mM for Banerjee et al.). That correction was
+derived for DNA; it is used for RNA-containing duplexes as an approximation.
+DMSO lowers Tm by 0.6 °C per % (v/v), the default factor of Primer3.
 """
 
 from __future__ import annotations
@@ -34,6 +43,10 @@ INOSINE = "I"
 
 #: Bases inosine may face, in decreasing order of pair stability.
 INOSINE_PARTNERS = ("C", "A", "T", "G")
+
+#: Sodium-equivalent range (M) around 100 mM in which Banerjee et al. is not
+#: noticeably extrapolated.
+BANERJEE_RANGE = (0.05, 0.2)
 
 #: Longest oligo accepted (nearest-neighbour models are meant for oligos).
 MAX_LENGTH = 200
@@ -61,6 +74,24 @@ class Hybrid(enum.Enum):
     def target_is_rna(self) -> bool:
         return self in (Hybrid.RNA_RNA, Hybrid.DNA_RNA)
 
+    @property
+    def is_hybrid(self) -> bool:
+        return self in (Hybrid.DNA_RNA, Hybrid.RNA_DNA)
+
+    @property
+    def inosine_partners(self) -> tuple[str, ...]:
+        """Bases with inosine parameters opposite an inosine in the oligo."""
+        if self is Hybrid.DNA_DNA:
+            return INOSINE_PARTNERS
+        return ("C",) if self is Hybrid.RNA_RNA else ()
+
+
+class RnaDnaParams(enum.Enum):
+    """Parameter set for RNA/DNA hybrids."""
+
+    SUGIMOTO_1995 = "sugimoto1995"  # 1 M NaCl
+    BANERJEE_2020 = "banerjee2020"  # 100 mM NaCl
+
 
 def _pairs(spec: str) -> dict[str, tuple[float, float]]:
     """Parse ``step dH dS`` triples."""
@@ -68,15 +99,27 @@ def _pairs(spec: str) -> dict[str, tuple[float, float]]:
     return {t[i]: (float(t[i + 1]), float(t[i + 2])) for i in range(0, len(t), 3)}
 
 
-# Xia et al. (1998), keyed by the 5'→3' step of either strand.
+# Zuber et al. (2022) Table 1A, keyed by the 5'→3' step of either strand.
 RNA_RNA = _pairs("""
-    AA -6.82 -19.0   UU -6.82 -19.0   AU -9.38 -26.7   UA -7.69 -20.5
-    CA -10.44 -26.9  UG -10.44 -26.9  GU -11.40 -29.5  AC -11.40 -29.5
-    CU -10.48 -27.1  AG -10.48 -27.1  GA -12.44 -32.5  UC -12.44 -32.5
-    CG -10.64 -26.7  GC -14.88 -36.9  GG -13.39 -32.7  CC -13.39 -32.7
+    AA -7.44 -20.98   UU -7.44 -20.98   AU -8.91 -25.22   UA -9.16 -25.40
+    CA -10.47 -27.08  UG -10.47 -27.08  GU -11.98 -31.37  AC -11.98 -31.37
+    CU -9.34 -23.66   AG -9.34 -23.66   GA -13.75 -36.53  UC -13.75 -36.53
+    CG -9.61 -23.46   GC -16.52 -42.13  GG -13.94 -34.41  CC -13.94 -34.41
 """)
-RNA_RNA_INIT = (3.61, -1.5)
-RNA_RNA_TERMINAL_AU = (3.72, 10.5)
+RNA_RNA_INIT = (4.66, 1.78)
+RNA_RNA_SYMMETRY_DS = -1.38
+# Terminal A·U pair, added per end on top of the end stack, depending on the
+# penultimate pair. An inosine·C penultimate pair counts as G·C.
+RNA_RNA_AU_END_ON_AU = (4.36, 13.35)
+RNA_RNA_AU_END_ON_CG = (3.17, 8.79)
+
+# Wright et al. (2018) Table 3: inosine (top strand) facing C in RNA. "IG/CC"
+# is 5'-IG-3'/3'-CC-5'. The terminal term is added per terminal I·C pair.
+RNA_INOSINE_NN = _pairs("""
+    IG/CC -14.5 -39.6   IC/CG -10.6 -28.2   IA/CU -15.3 -45.7   IU/CA -7.7 -21.5
+    GI/CC -16.8 -45.9   CI/GC -12.7 -35.0   AI/UC -14.2 -40.7   UI/AC -11.8 -35.0
+""")
+RNA_INOSINE_TERMINAL = (2.0, 6.5)
 
 # Sugimoto et al. (1995), keyed by the 5'→3' step of the RNA strand.
 RNA_DNA = _pairs("""
@@ -86,6 +129,18 @@ RNA_DNA = _pairs("""
     UA -7.8 -23.2   UC -8.6 -22.9   UG -10.4 -28.4  UU -11.5 -36.4
 """)
 RNA_DNA_INIT = (1.9, -3.9)
+
+# Banerjee et al. (2020) Table 2 with the corrected ΔS (2021), 100 mM NaCl,
+# keyed by the 5'→3' step of the RNA strand.
+RNA_DNA_100MM = _pairs("""
+    AA -7.8 -22.9   AC -10.1 -27.7  AG -9.4 -26.1   AU -5.8 -17.4
+    CA -9.8 -27.7   CC -9.5 -25.1   CG -9.0 -24.5   CU -6.1 -18.4
+    GA -8.6 -22.9   GC -10.6 -27.7  GG -13.3 -35.5  GU -9.3 -25.5
+    UA -6.6 -19.7   UC -6.5 -16.4   UG -8.9 -23.5   UU -7.4 -24.5
+""")
+# Initiation when either end is a G·C pair, and when both ends are A·U.
+RNA_DNA_100MM_INIT_GC = (0.0, -6.4)
+RNA_DNA_100MM_INIT_AU = (0.0, -8.4)
 
 # Watkins & SantaLucia (2005) Table 2. "AI/TC" is 5'-AI-3'/3'-TC-5': inosine
 # on the top strand after A, facing C. "AC/TI" has inosine on the bottom.
@@ -100,7 +155,7 @@ INOSINE_NN = _pairs("""
     CI/GG 7.1 21.3     GI/CG -1.1 -3.2    CG/GI 5.8 16.9     GG/CI -7.6 -22.0
 """)
 
-SYMMETRY_DS = -1.4  # cal/(K mol), self-complementary duplexes
+SYMMETRY_DS = -1.4  # cal/(K mol), self-complementary DNA duplexes
 
 _DNA_COMPLEMENT = str.maketrans("ACGT", "TGCA")
 _RNA_COMPLEMENT = str.maketrans("ACGU", "UGCA")
@@ -157,6 +212,8 @@ class DuplexAnalysis:
     sodium_equivalent: float  # M
     oligo_nm: float
     dmso_percent: float
+    rna_dna_params: RnaDnaParams | None  # set for RNA/DNA hybrids
+    notes: tuple[str, ...]
 
 
 def normalise(seq: str, hybrid: Hybrid) -> str:
@@ -178,10 +235,10 @@ def normalise(seq: str, hybrid: Hybrid) -> str:
         raise ValueError(f"Not a base: {', '.join(bad)} (use A, C, G, T, U or I)")
     seq = seq.replace("T", "U") if hybrid.oligo_is_rna else seq.replace("U", "T")
     if INOSINE in seq:
-        if hybrid is not Hybrid.DNA_DNA:
-            raise ValueError("Inosine parameters are only available for DNA/DNA duplexes")
-        if seq[0] == INOSINE or seq[-1] == INOSINE:
-            raise ValueError("Inosine parameters only cover internal positions, not the ends")
+        if hybrid.is_hybrid:
+            raise ValueError("There are no inosine parameters for RNA/DNA hybrids")
+        if hybrid is Hybrid.DNA_DNA and (seq[0] == INOSINE or seq[-1] == INOSINE):
+            raise ValueError("DNA inosine parameters only cover internal positions, not the ends")
         if INOSINE * 2 in seq:
             raise ValueError("Adjacent inosines are not covered by the parameters")
     return seq
@@ -203,29 +260,62 @@ def is_self_complementary(oligo: str, hybrid: Hybrid) -> bool:
     return oligo == oligo.translate(table)[::-1]
 
 
+def reference_sodium(hybrid: Hybrid, rna_dna: RnaDnaParams) -> float:
+    """Na+ concentration (M) the parameters were measured at."""
+    return 0.1 if hybrid.is_hybrid and rna_dna is RnaDnaParams.BANERJEE_2020 else 1.0
+
+
 def nearest_neighbour_sum(
-    oligo: str, hybrid: Hybrid, opposite: Sequence[str]
+    oligo: str,
+    hybrid: Hybrid,
+    opposite: Sequence[str],
+    rna_dna: RnaDnaParams = RnaDnaParams.SUGIMOTO_1995,
 ) -> tuple[float, float]:
-    """ΔH (kcal/mol) and ΔS (cal/(K mol), 1 M Na+) including initiation terms."""
+    """ΔH (kcal/mol) and ΔS (cal/(K mol)) including initiation terms.
+
+    Values are at the reference salt concentration (``reference_sodium``).
+    """
     if hybrid is Hybrid.DNA_DNA:
         return _dna_dna(oligo, opposite)
     if hybrid is Hybrid.RNA_RNA:
-        dh, ds = RNA_RNA_INIT
-        for i in range(len(oligo) - 1):
-            sdh, sds = RNA_RNA[oligo[i : i + 2]]
-            dh, ds = dh + sdh, ds + sds
-        for end in (oligo[0], oligo[-1]):
-            if end in "AU":
-                dh, ds = dh + RNA_RNA_TERMINAL_AU[0], ds + RNA_RNA_TERMINAL_AU[1]
+        return _rna_rna(oligo)
+    rna = oligo if hybrid is Hybrid.RNA_DNA else oligo.translate(_DNA_COMPLEMENT)[::-1]
+    rna = rna.replace("T", "U")
+    if rna_dna is RnaDnaParams.BANERJEE_2020:
+        table = RNA_DNA_100MM
+        gc_end = rna[0] in "GC" or rna[-1] in "GC"
+        dh, ds = RNA_DNA_100MM_INIT_GC if gc_end else RNA_DNA_100MM_INIT_AU
     else:
-        rna = oligo if hybrid is Hybrid.RNA_DNA else oligo.translate(_DNA_COMPLEMENT)[::-1]
-        rna = rna.replace("T", "U")
+        table = RNA_DNA
         dh, ds = RNA_DNA_INIT
-        for i in range(len(rna) - 1):
-            sdh, sds = RNA_DNA[rna[i : i + 2]]
-            dh, ds = dh + sdh, ds + sds
-    if is_self_complementary(oligo, hybrid):
-        ds += SYMMETRY_DS
+    for i in range(len(rna) - 1):
+        sdh, sds = table[rna[i : i + 2]]
+        dh, ds = dh + sdh, ds + sds
+    return dh, ds
+
+
+def _rna_rna(oligo: str) -> tuple[float, float]:
+    # Inosines in RNA always face C (the only pair with parameters).
+    dh, ds = RNA_RNA_INIT
+    for i in range(len(oligo) - 1):
+        a, b = oligo[i], oligo[i + 1]
+        if b == INOSINE:
+            sdh, sds = RNA_INOSINE_NN[f"{a}I/{a.translate(_RNA_COMPLEMENT)}C"]
+        elif a == INOSINE:
+            sdh, sds = RNA_INOSINE_NN[f"I{b}/C{b.translate(_RNA_COMPLEMENT)}"]
+        else:
+            sdh, sds = RNA_RNA[a + b]
+        dh, ds = dh + sdh, ds + sds
+    for end, penultimate in ((oligo[0], oligo[1]), (oligo[-1], oligo[-2])):
+        if end == INOSINE:
+            term = RNA_INOSINE_TERMINAL
+        elif end in "AU":
+            term = RNA_RNA_AU_END_ON_AU if penultimate in "AU" else RNA_RNA_AU_END_ON_CG
+        else:
+            continue
+        dh, ds = dh + term[0], ds + term[1]
+    if is_self_complementary(oligo, Hybrid.RNA_RNA):
+        ds += RNA_RNA_SYMMETRY_DS
     return dh, ds
 
 
@@ -247,6 +337,8 @@ def _dna_dna(oligo: str, opposite: Sequence[str]) -> tuple[float, float]:
         else:
             sdh, sds = DH[a + b], DS[a + b]
         dh, ds = dh + sdh, ds + sds
+    if is_self_complementary(oligo, Hybrid.DNA_DNA):
+        ds += SYMMETRY_DS
     return dh, ds
 
 
@@ -256,10 +348,12 @@ def duplex_thermo(
     conditions: Conditions,
     opposite: Sequence[str] = (),
     dmso_percent: float = 0.0,
+    rna_dna: RnaDnaParams = RnaDnaParams.SUGIMOTO_1995,
 ) -> DuplexThermo:
     """Tm and thermodynamics of a normalised oligo (see ``normalise``)."""
-    dh, ds = nearest_neighbour_sum(oligo, hybrid, opposite)
-    ds += 0.368 * (len(oligo) - 1) * math.log(conditions.sodium_equivalent)
+    dh, ds = nearest_neighbour_sum(oligo, hybrid, opposite, rna_dna)
+    salt = conditions.sodium_equivalent / reference_sodium(hybrid, rna_dna)
+    ds += 0.368 * (len(oligo) - 1) * math.log(salt)
     strands = GAS_CONSTANT * math.log(_strand_term(oligo, hybrid, conditions))
     tm = dh * 1000 / (ds + strands) - KELVIN
     return DuplexThermo(
@@ -316,11 +410,13 @@ def analyse_duplex(
     conditions: Conditions | None = None,
     opposite: str = "C",
     dmso_percent: float = 0.0,
+    rna_dna: RnaDnaParams = RnaDnaParams.SUGIMOTO_1995,
 ) -> DuplexAnalysis:
     """Tm, thermodynamics and melting curve of an oligo on its target.
 
     ``opposite`` is the base facing every inosine in the main result; the
-    other partners are listed in ``partners``.
+    other partners with parameters are listed in ``partners``. ``rna_dna``
+    picks the parameter set for RNA/DNA hybrids.
 
     Raises:
         ValueError: see ``normalise``; also on an unknown ``opposite`` base
@@ -334,19 +430,31 @@ def analyse_duplex(
     if not 0 <= dmso_percent <= 50:
         raise ValueError("DMSO must be between 0 and 50 %")
     n = oligo.count(INOSINE)
+    allowed = hybrid.inosine_partners
+    if n and opposite not in allowed:
+        raise ValueError(f"RNA inosine parameters only exist for I·C pairs, not I·{_rna(opposite)}")
 
     def calc(partners: Sequence[str]) -> DuplexThermo:
-        return duplex_thermo(oligo, hybrid, conditions, partners, dmso_percent)
+        return duplex_thermo(oligo, hybrid, conditions, partners, dmso_percent, rna_dna)
 
     thermo = calc([opposite] * n)
-    partners = tuple(InosinePartner(b, calc([b] * n)) for b in INOSINE_PARTNERS) if n else ()
+    partners = tuple(InosinePartner(b, calc([b] * n)) for b in allowed) if n else ()
     combination_tm = None
     combinations = 0
-    if 1 < n <= MAX_INOSINE_COMBINATIONS:
-        tms = [calc(c).tm for c in itertools.product(INOSINE_PARTNERS, repeat=n)]
+    if 1 < n <= MAX_INOSINE_COMBINATIONS and len(allowed) > 1:
+        tms = [calc(c).tm for c in itertools.product(allowed, repeat=n)]
         combinations = len(tms)
         combination_tm = Spread(min(tms), statistics.fmean(tms), max(tms))
     selfcomp = is_self_complementary(oligo, hybrid)
+    notes = []
+    banerjee = hybrid.is_hybrid and rna_dna is RnaDnaParams.BANERJEE_2020
+    low, high = BANERJEE_RANGE
+    if banerjee and not low <= conditions.sodium_equivalent <= high:
+        notes.append(
+            "Banerjee et al. measured their parameters in 100 mM NaCl; at "
+            f"{conditions.sodium_equivalent * 1000:.0f} mM Na+ equivalent the salt "
+            "correction extrapolates them"
+        )
     return DuplexAnalysis(
         oligo=oligo,
         target=target_strand(oligo, hybrid, [opposite] * n),
@@ -364,4 +472,10 @@ def analyse_duplex(
         sodium_equivalent=conditions.sodium_equivalent,
         oligo_nm=conditions.oligo_nm,
         dmso_percent=dmso_percent,
+        rna_dna_params=rna_dna if hybrid.is_hybrid else None,
+        notes=tuple(notes),
     )
+
+
+def _rna(base: str) -> str:
+    return "U" if base == "T" else base

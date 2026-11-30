@@ -236,7 +236,7 @@
     <form class="inputs" novalidate>
       <fieldset class="card">
         <legend>Oligo (5′→3′)</legend>
-        <p class="help">The oligo is paired with its fully complementary target. Use A, C, G, T or U; T and U are read according to the oligo's chemistry. I is inosine (DNA/DNA only, internal and not adjacent to another inosine).</p>
+        <p class="help">The oligo is paired with its fully complementary target. Use A, C, G, T or U; T and U are read according to the oligo's chemistry. I is inosine: in DNA/DNA it may face any base but not sit at either end; in RNA/RNA only I·C pairs have parameters. Inosines may not be adjacent, and RNA/DNA hybrids have no inosine parameters.</p>
         <label class="field"><span>Oligo</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ATGCGTACGITAGCATGC"></label>
         <div class="grid two">
           <label class="field">
@@ -246,6 +246,13 @@
               <option value="dna/rna">DNA / RNA</option>
               <option value="rna/dna">RNA / DNA</option>
               <option value="rna/rna">RNA / RNA</option>
+            </select>
+          </label>
+          <label class="field" data-role="rna-dna-params" title="Sugimoto 1995 was measured in 1 M NaCl and is corrected for salt; Banerjee 2020 was measured in 100 mM NaCl and is best near that concentration" hidden>
+            <span>RNA/DNA parameters</span>
+            <select data-path="rna_dna_params">
+              <option value="sugimoto1995">Sugimoto 1995 (1 M NaCl)</option>
+              <option value="banerjee2020">Banerjee 2020 (100 mM NaCl)</option>
             </select>
           </label>
           <label class="field" title="Base on the target strand opposite each inosine">
@@ -261,7 +268,7 @@
       </fieldset>
       <fieldset class="card">
         <legend>Conditions</legend>
-        <p class="help">Nearest-neighbour parameters: SantaLucia (1998) for DNA/DNA, Xia et al. (1998) for RNA/RNA, Sugimoto et al. (1995) for RNA/DNA hybrids, Watkins &amp; SantaLucia (2005) for inosine. Salt correction after von Ahsen et al. (2001), derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
+        <p class="help">Nearest-neighbour parameters: SantaLucia (1998) for DNA/DNA, Zuber et al. (2022) for RNA/RNA, Sugimoto et al. (1995) or Banerjee et al. (2020) for RNA/DNA hybrids, Watkins &amp; SantaLucia (2005) and Wright et al. (2018) for inosine in DNA and RNA. Salt correction after von Ahsen et al. (2001), derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
         <div class="grid">
           {{ num("conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
           {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
