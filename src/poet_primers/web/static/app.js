@@ -917,7 +917,8 @@
     ["Unique", "unique", "num", "Distinct gap-free oligos in the window"],
     ["Entropy", "entropy", "fixed", "Shannon entropy (bits) of the oligos in the window"],
     ["Deg.", "degeneracy", "num", "Degeneracy of the primer"],
-    ["Primer (5′→3′)", "primer", "seq", "Best degenerate primer found"],
+    ["Primer (5′→3′)", "primer", "seq", "Best degenerate primer found (as forward primer)"],
+    ["Rev. comp. (5′→3′)", "reverse", "seq", "Reverse complement of the primer (as reverse primer)"],
     ["Matching", "matching", "num", "Sequences the primer matches"],
     ["Coverage", "fraction", "pct", "Matching ÷ spanning"],
   ];
@@ -936,12 +937,13 @@
     return { n, cols };
   }
 
+  // DegePrime.pl's output file, plus a PrimerRevComp column after PrimerSeq.
   function degeprimeTsv(data) {
-    const head = ["Pos", "NumberSpanning", "UniqueMers", "Entropy", "PrimerDeg", "PrimerSeq", "NumberMatching", "FractionMatching"];
+    const head = ["Pos", "NumberSpanning", "UniqueMers", "Entropy", "PrimerDeg", "PrimerSeq", "PrimerRevComp", "NumberMatching", "FractionMatching"];
     data.taxa.forEach((t) => head.push(`Spanning ${t}`, `Matching ${t}`, `Fraction ${t}`));
     const lines = [head.join("\t")];
     data.windows.forEach((w) => {
-      const cells = [w.pos, w.spanning, w.unique, perlNum(w.entropy), w.degeneracy, w.primer, w.matching, perlNum(w.fraction)];
+      const cells = [w.pos, w.spanning, w.unique, perlNum(w.entropy), w.degeneracy, w.primer, reverseComplement(w.primer), w.matching, perlNum(w.fraction)];
       w.taxa.forEach((c) => cells.push(c.spanning, c.matching, c.matching && c.spanning ? perlNum(c.matching / c.spanning) : "NA"));
       lines.push(cells.join("\t"));
     });
@@ -1100,7 +1102,7 @@
         th.addEventListener("click", () => {
           const col = Number(th.dataset.col);
           const key = UNIVERSAL_COLUMNS[col][1];
-          const dir = result.sort && result.sort.col === col ? -result.sort.dir : key === "pos" || key === "column" || key === "primer" ? 1 : -1;
+          const dir = result.sort && result.sort.col === col ? -result.sort.dir : key === "pos" || key === "column" || key === "primer" || key === "reverse" ? 1 : -1;
           result.sort = { col, dir };
           result.rows = [...result.rows].sort((a, b) => (a[key] < b[key] ? -dir : a[key] > b[key] ? dir : a.pos - b.pos));
           renderTable();
@@ -1208,6 +1210,7 @@
         try {
           const data = await api("/universal", body);
           setStatus(panel, data.windows.length ? "" : "No window has enough gap-free sequences. Lower the minimum depth or the skipped ends, or trim more columns.", data.windows.length ? "" : "error");
+          data.windows.forEach((w) => (w.reverse = reverseComplement(w.primer)));
           const best = bestWindow(data.windows);
           result = { data, rows: data.windows, sort: null, selected: best, level: body.taxonomy_level ?? 2 };
           renderSummary();
