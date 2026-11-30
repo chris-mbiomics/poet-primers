@@ -759,6 +759,8 @@
       const { oligo_nm, monovalent_mm, mg_mm, dntp_mm } = state.prefs.conditions;
       return { oligo_nm, monovalent_mm, mg_mm, dntp_mm };
     };
+    // The salt correction method is a global preference, not a field of this tab.
+    const saltCorrection = () => state.prefs.conditions.salt_correction ?? state.defaults.conditions.salt_correction;
     fillForm(form, { sequence: "", hybrid: "dna/dna", rna_dna_params: "sugimoto1995", opposite: "C", dmso_percent: 0, conditions: prefsConditions() });
     const saved = storageGet(DUPLEX_KEY);
     if (saved && typeof saved === "object") fillForm(form, saved);
@@ -792,7 +794,10 @@
       const bonds = [...data.oligo].map((b) => (b === "I" ? "·" : "|")).join("");
       const target = [...data.target].map((b, i) => (data.oligo[i] === "I" ? `<span class="ino">${b}</span>` : b)).join("");
       const conditions =
-        `${fmt(data.oligo_nm, 0)} nM oligo · Na⁺ equivalent ${fmt(data.sodium_equivalent * 1000, 1)} mM` +
+        `${fmt(data.oligo_nm, 0)} nM oligo · ` +
+        (data.salt_correction === "owczarzy"
+          ? "Owczarzy salt correction"
+          : `Na⁺ equivalent ${fmt(data.sodium_equivalent * 1000, 1)} mM`) +
         (data.dmso_percent ? ` · ${fmt(data.dmso_percent, 1)} % DMSO` : "") +
         (data.self_complementary ? " · self-complementary" : "");
       let inosine = "";
@@ -838,7 +843,7 @@
       await busy(button, async () => {
         try {
           const values = readForm(form);
-          const conditions = { ...prefsConditions() };
+          const conditions = { ...prefsConditions(), salt_correction: saltCorrection() };
           for (const [k, v] of Object.entries(values.conditions)) if (v !== null) conditions[k] = v;
           const body = {
             sequence: values.sequence,

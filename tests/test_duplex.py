@@ -21,7 +21,7 @@ from poet_primers.duplex import (
     nearest_neighbour_sum,
     normalise,
 )
-from poet_primers.thermo import Conditions, thermodynamics
+from poet_primers.thermo import Conditions, SaltCorrection, thermodynamics
 
 from .helpers import random_dna
 
@@ -161,6 +161,21 @@ def test_banerjee_matches_published(rna: str, dg: float, tm: float) -> None:
     dna = rna.replace("U", "T").translate(str.maketrans("ACGT", "TGCA"))[::-1]
     other = analyse_duplex(dna, Hybrid.DNA_RNA, cond, rna_dna=BANERJEE)
     assert other.thermo.tm == pytest.approx(data.thermo.tm)
+
+
+def test_owczarzy_relative_to_reference_salt() -> None:
+    # Owczarzy at 100 mM Na+ only is the identity for the 100 mM table, and
+    # matches thermo for DNA/DNA.
+    kw = {"oligo_nm": 8000, "monovalent_mm": 100, "mg_mm": 0, "dntp_mm": 0}
+    owc = Conditions(salt_correction=SaltCorrection.OWCZARZY, **kw)
+    plain = duplex_thermo("GGUCGC", Hybrid.RNA_DNA, Conditions(**kw), rna_dna=BANERJEE)
+    assert duplex_thermo("GGUCGC", Hybrid.RNA_DNA, owc, rna_dna=BANERJEE).tm == pytest.approx(
+        plain.tm
+    )
+    seq = "ATGCGTACGTTAGCATGC"
+    pcr = Conditions(salt_correction=SaltCorrection.OWCZARZY)
+    assert duplex_thermo(seq, Hybrid.DNA_DNA, pcr).tm == pytest.approx(thermodynamics(seq, pcr).tm)
+    assert analyse_duplex(seq, conditions=pcr).salt_correction is SaltCorrection.OWCZARZY
 
 
 def test_banerjee_salt_note() -> None:

@@ -20,11 +20,11 @@ target may be DNA or RNA. Nearest-neighbour parameters:
 * Adjacent inosines are not covered by either set and are rejected; there
   are no inosine parameters for RNA/DNA hybrids.
 
-Salt is handled as in ``thermo``: the von Ahsen et al. (2001) sodium
-equivalent of the monovalent, Mg2+ and dNTP concentrations, applied with
-SantaLucia's entropy correction relative to the salt concentration the table
-was measured at (1 M, or 100 mM for Banerjee et al.). That correction was
-derived for DNA; it is used for RNA-containing duplexes as an approximation.
+Salt is handled as in ``thermo`` (von Ahsen et al. 2001 with SantaLucia's
+entropy term, or Owczarzy et al. 2004/2008, as ``Conditions`` says), relative
+to the salt concentration the table was measured at (1 M, or 100 mM for
+Banerjee et al.). Both corrections were derived for DNA; they are used for
+RNA-containing duplexes as an approximation.
 DMSO lowers Tm by 0.6 °C per % (v/v), the default factor of Primer3.
 """
 
@@ -37,7 +37,15 @@ import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .thermo import DH, DS, GAS_CONSTANT, KELVIN, Conditions
+from .thermo import (
+    DH,
+    DS,
+    GAS_CONSTANT,
+    KELVIN,
+    Conditions,
+    SaltCorrection,
+    salt_corrected_entropy,
+)
 
 INOSINE = "I"
 
@@ -213,6 +221,7 @@ class DuplexAnalysis:
     oligo_nm: float
     dmso_percent: float
     rna_dna_params: RnaDnaParams | None  # set for RNA/DNA hybrids
+    salt_correction: SaltCorrection
     notes: tuple[str, ...]
 
 
@@ -352,9 +361,10 @@ def duplex_thermo(
 ) -> DuplexThermo:
     """Tm and thermodynamics of a normalised oligo (see ``normalise``)."""
     dh, ds = nearest_neighbour_sum(oligo, hybrid, opposite, rna_dna)
-    salt = conditions.sodium_equivalent / reference_sodium(hybrid, rna_dna)
-    ds += 0.368 * (len(oligo) - 1) * math.log(salt)
-    strands = GAS_CONSTANT * math.log(_strand_term(oligo, hybrid, conditions))
+    strand_molar = _strand_term(oligo, hybrid, conditions)
+    reference = reference_sodium(hybrid, rna_dna)
+    ds = salt_corrected_entropy(dh, ds, oligo, strand_molar, conditions, reference)
+    strands = GAS_CONSTANT * math.log(strand_molar)
     tm = dh * 1000 / (ds + strands) - KELVIN
     return DuplexThermo(
         tm=tm - DMSO_FACTOR * dmso_percent,
@@ -473,6 +483,7 @@ def analyse_duplex(
         oligo_nm=conditions.oligo_nm,
         dmso_percent=dmso_percent,
         rna_dna_params=rna_dna if hybrid.is_hybrid else None,
+        salt_correction=conditions.salt_correction,
         notes=tuple(notes),
     )
 

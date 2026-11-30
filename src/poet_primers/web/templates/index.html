@@ -268,7 +268,7 @@
       </fieldset>
       <fieldset class="card">
         <legend>Conditions</legend>
-        <p class="help">Nearest-neighbour parameters: SantaLucia (1998) for DNA/DNA, Zuber et al. (2022) for RNA/RNA, Sugimoto et al. (1995) or Banerjee et al. (2020) for RNA/DNA hybrids, Watkins &amp; SantaLucia (2005) and Wright et al. (2018) for inosine in DNA and RNA. Salt correction after von Ahsen et al. (2001), derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
+        <p class="help">Nearest-neighbour parameters: SantaLucia (1998) for DNA/DNA, Zuber et al. (2022) for RNA/RNA, Sugimoto et al. (1995) or Banerjee et al. (2020) for RNA/DNA hybrids, Watkins &amp; SantaLucia (2005) and Wright et al. (2018) for inosine in DNA and RNA. Salt correction as chosen in <em>Preferences</em>, derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
         <div class="grid">
           {{ num("conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
           {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
@@ -477,13 +477,22 @@
     <form class="inputs wide" novalidate>
       <fieldset class="card">
         <legend>Reaction conditions</legend>
-        <p class="help">Used for Tm (SantaLucia 1998) with the salt correction of von Ahsen et al. (2001).</p>
+        <p class="help">Used for Tm (SantaLucia 1998). The von Ahsen et al. (2001) salt correction is PerlPrimer's; Owczarzy et al. (2004, 2008) was fitted to a large set of melts in Mg²⁺, K⁺/Na⁺ and dNTP buffers and is usually more accurate in PCR buffers. Primer-dimer ΔG always uses the von Ahsen Na⁺ equivalent.</p>
         <div class="grid">
           {{ num("conditions.oligo_nm", "Primer (nM)", "any", 0) }}
           {{ num("conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
           {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
           {{ num("conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
           {{ num("conditions.dimer_temp_c", "Dimer ΔG at (°C)", "any") }}
+        </div>
+        <div class="grid two">
+          <label class="field">
+            <span>Salt correction</span>
+            <select data-path="conditions.salt_correction">
+              <option value="von_ahsen">von Ahsen 2001 (PerlPrimer)</option>
+              <option value="owczarzy">Owczarzy 2004/2008</option>
+            </select>
+          </label>
         </div>
       </fieldset>
       <fieldset class="card">

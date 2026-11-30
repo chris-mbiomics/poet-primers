@@ -205,8 +205,8 @@ I·U parameters (Wright et al. 2007) are not openly available.
 
 The tab has its own oligo, Na⁺/K⁺, Mg²⁺, dNTP and DMSO fields (start from
 *Preferences*, or copy them again with *Use reaction conditions from
-Preferences*). Salt is corrected as elsewhere in POET (von Ahsen et al.
-2001); that correction was derived for DNA and is only an approximation for
+Preferences*). Salt is corrected with the method chosen in *Preferences*;
+both methods were derived for DNA and are only an approximation for
 RNA-containing duplexes. DMSO lowers Tm by 0.6 °C per % (Primer3's default).
 Self-complementary DNA/DNA and RNA/RNA oligos use the symmetry correction and
 C_T instead of C_T/4, so their Tm can differ from *Primer analysis*, which
@@ -317,8 +317,18 @@ The **Preferences** tab holds settings shared by all tabs:
 
 - **Reaction conditions**: primer, Mg²⁺, Na⁺/K⁺ and dNTP concentrations, and
   the temperature for dimer ΔG. Tm uses SantaLucia (1998) nearest-neighbour
-  parameters with the Mg²⁺/dNTP salt correction of von Ahsen et al. (2001).
-  Set these to match your PCR buffer.
+  parameters. Set these to match your PCR buffer.
+- **Salt correction**: *von Ahsen 2001* (the default, as in PerlPrimer)
+  converts Mg²⁺ to a Na⁺ equivalent (free Mg²⁺ taken as Mg²⁺ minus dNTPs)
+  and applies SantaLucia's entropy correction. *Owczarzy 2004/2008* uses the
+  empirical corrections of Owczarzy et al., fitted to melts in buffers with
+  Mg²⁺, Na⁺/K⁺ and dNTPs. They depend on GC content and length, and work out
+  how much Mg²⁺ the dNTPs bind. In typical PCR buffers it is usually the more
+  accurate of the two. Tm and ΔG change everywhere POET reports them;
+  primer-dimer ΔG always uses the von Ahsen Na⁺ equivalent, because the
+  Owczarzy corrections are defined for whole duplexes, not for individual
+  base-pair stacks. The original PerlPrimer only has von Ahsen, so results
+  from *Owczarzy* won't match it.
 - **Primer filters**: the %GC window used by *Exclude by %GC*, and rejection
   of runs (e.g. AAAAA) and repeats (e.g. ATATATAT), with separate settings
   for bisulphite primers.

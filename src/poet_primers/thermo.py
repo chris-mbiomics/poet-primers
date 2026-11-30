@@ -1,8 +1,21 @@
 """Nearest-neighbour thermodynamics and melting temperature.
 
 Tm is calculated with SantaLucia's (1998) unified nearest-neighbour
-parameters. The salt correction uses the Mg2+/dNTP "sodium equivalent"
-formula of von Ahsen et al. (2001) Clin. Chem. 47:1956-1961.
+parameters, measured in 1 M NaCl. Two salt corrections are available
+(``SaltCorrection``):
+
+* von Ahsen (default, as in PerlPrimer): the Mg2+/dNTP "sodium equivalent"
+  of von Ahsen et al. (2001) Clin. Chem. 47:1956-1961, applied with
+  SantaLucia's (1998) entropy correction 0.368 (N-1) ln[Na+].
+* Owczarzy: the empirical 1/Tm corrections of Owczarzy et al. (2004)
+  Biochemistry 43:3537 for monovalent ions and (2008) Biochemistry 47:5336
+  for Mg2+ with monovalent ions, using free Mg2+ after dNTP binding
+  (Ka = 3e4 /M). ΔS is then back-calculated from the corrected Tm, so ΔG
+  agrees with it.
+
+Primer-dimer free energies (``free_energy_table``) always use the
+SantaLucia entropy correction with the sodium equivalent, because the
+Owczarzy corrections apply to whole duplexes, not to single stacks.
 
 Mismatch free energies (used for primer-dimer scoring) come from:
 
@@ -18,6 +31,7 @@ four-letter mismatch keys ``AGTG`` mean 5'-AG-3'/3'-TG-5'.
 
 from __future__ import annotations
 
+import enum
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -106,6 +120,17 @@ DS_FULL = _table("""
 DG_INIT = {"initC": 0.98, "initG": 0.98, "initA": 1.03, "initT": 1.03}
 
 
+class SaltCorrection(enum.Enum):
+    """How Tm is corrected from 1 M Na+ to the reaction's salt."""
+
+    VON_AHSEN = "von_ahsen"  # von Ahsen 2001 Na+ equivalent, SantaLucia 1998 entropy term
+    OWCZARZY = "owczarzy"  # Owczarzy 2004 (monovalent) and 2008 (Mg2+)
+
+
+#: Association constant (1/M) of Mg2+ with dNTPs (Owczarzy et al. 2008).
+MG_DNTP_KA = 3e4
+
+
 @dataclass(frozen=True)
 class Conditions:
     """PCR reaction conditions.
@@ -116,6 +141,7 @@ class Conditions:
         monovalent_mm: Monovalent cation (Na+/K+) concentration (mM).
         dntp_mm: Total dNTP concentration (mM).
         dimer_temp_c: Temperature at which primer-dimer dG is evaluated (C).
+        salt_correction: Method used to correct Tm for salt.
     """
 
     oligo_nm: float = 200.0
@@ -123,6 +149,7 @@ class Conditions:
     monovalent_mm: float = 50.0
     dntp_mm: float = 0.2
     dimer_temp_c: float = 37.0
+    salt_correction: SaltCorrection = SaltCorrection.VON_AHSEN
 
     def __post_init__(self) -> None:
         if self.oligo_nm <= 0:
@@ -140,8 +167,74 @@ class Conditions:
         correction = math.sqrt(free_mg) if free_mg > 0 else 0.0
         return (self.monovalent_mm + 120 * correction) / 1000
 
+    @property
+    def free_mg(self) -> float:
+        """Free Mg2+ (M) left after dNTP binding (Owczarzy et al. 2008)."""
+        mg, dntp, ka = self.mg_mm / 1000, self.dntp_mm / 1000, MG_DNTP_KA
+        if dntp <= 0:
+            return mg
+        b = ka * dntp - ka * mg + 1
+        return (-b + math.sqrt(b * b + 4 * ka * mg)) / (2 * ka)
+
 
 DEFAULT_CONDITIONS = Conditions()
+
+
+def owczarzy_monovalent(gc_fraction: float, monovalent: float) -> float:
+    """1/Tm(salt) - 1/Tm(1 M Na+) (1/K) for monovalent ions (M); Owczarzy 2004."""
+    ln = math.log(monovalent)
+    return (4.29 * gc_fraction - 3.95) * 1e-5 * ln + 9.40e-6 * ln * ln
+
+
+def owczarzy_correction(gc_fraction: float, length: int, conditions: Conditions) -> float:
+    """1/Tm(conditions) - 1/Tm(1 M Na+) (1/K), Owczarzy et al. (2004, 2008).
+
+    ``length`` is the number of base pairs in the duplex.
+    """
+    mon = conditions.monovalent_mm / 1000
+    mg = conditions.free_mg
+    a, b, c, d, e, f, g = 3.92, -0.911, 6.26, 1.42, -48.2, 52.5, 8.31
+    if mon > 0:
+        ratio = math.sqrt(mg) / mon
+        if ratio < 0.22:  # monovalent ions dominate
+            return owczarzy_monovalent(gc_fraction, mon)
+        if ratio < 6.0:  # competing ions: Mg2+ terms depend on [Mon+]
+            ln_mon = math.log(mon)
+            a = 3.92 * (0.843 - 0.352 * math.sqrt(mon) * ln_mon)
+            d = 1.42 * (1.279 - 4.03e-3 * ln_mon - 8.03e-3 * ln_mon**2)
+            g = 8.31 * (0.486 - 0.258 * ln_mon + 5.25e-3 * ln_mon**3)
+    ln_mg = math.log(mg)
+    return (
+        a
+        + b * ln_mg
+        + gc_fraction * (c + d * ln_mg)
+        + (e + f * ln_mg + g * ln_mg**2) / (2 * (length - 1))
+    ) * 1e-5
+
+
+def salt_corrected_entropy(
+    dh: float,
+    ds: float,
+    seq: str,
+    strand_molar: float,
+    conditions: Conditions,
+    reference_na: float = 1.0,
+) -> float:
+    """ΔS (cal/(K mol)) corrected from ``reference_na`` (M Na+) to ``conditions``.
+
+    ``strand_molar`` is the concentration term of the Tm equation (C_T/4 or
+    C_T); with the Owczarzy correction ΔS is back-calculated from the
+    corrected Tm through it.
+    """
+    if conditions.salt_correction is SaltCorrection.VON_AHSEN:
+        salt = conditions.sodium_equivalent / reference_na
+        return ds + 0.368 * (len(seq) - 1) * math.log(salt)
+    gc = sum(b in "GC" for b in seq) / len(seq)
+    strands = GAS_CONSTANT * math.log(strand_molar)
+    inverse_tm = 1 / (dh * 1000 / (ds + strands)) + owczarzy_correction(gc, len(seq), conditions)
+    if reference_na != 1.0:
+        inverse_tm -= owczarzy_monovalent(gc, reference_na)
+    return dh * 1000 * inverse_tm - strands
 
 
 @dataclass(frozen=True)
@@ -185,10 +278,13 @@ def _thermodynamics(primer: str, conditions: Conditions) -> Thermo:
         dh += DH["init" + terminal]
         ds += DS["init" + terminal]
 
-    ds += 0.368 * (len(primer) - 1) * math.log(conditions.sodium_equivalent)
-
     # For PCR, [target] << [primer], so the strand concentration term is [primer]/4.
     oligo_molar = conditions.oligo_nm / 1e9
+    if conditions.salt_correction is SaltCorrection.VON_AHSEN:
+        # Kept inline (rather than salt_corrected_entropy) for exact PerlPrimer parity.
+        ds += 0.368 * (len(primer) - 1) * math.log(conditions.sodium_equivalent)
+    else:
+        ds = salt_corrected_entropy(dh, ds, primer, oligo_molar / 4, conditions)
     tm = (dh * 1000) / (ds + GAS_CONSTANT * math.log(oligo_molar / 4)) - KELVIN
     dg = dh - (KELVIN + conditions.dimer_temp_c) * (ds / 1000)
     return Thermo(tm=tm, dh=dh, ds=ds, dg=dg)

@@ -52,6 +52,7 @@ def test_defaults(client: FlaskClient) -> None:
     assert data["pcr"]["min_tm"] == 57
     assert data["pcr"]["repeats"] == {"enabled": True, "run": 4, "repeat": 3}
     assert data["conditions"]["oligo_nm"] == 200
+    assert data["conditions"]["salt_correction"] == "von_ahsen"
     assert data["autodimer"]["min_score"] == 7
     assert data["autodimer"]["hairpin_min_score"] == 4
 
@@ -218,6 +219,13 @@ def test_duplex(client: FlaskClient) -> None:
     assert [p["base"] for p in data["partners"]] == ["C", "A", "T", "G"]
     assert data["thermo"] == data["partners"][2]["thermo"]
     assert data["curve"][0]["fraction"] > 0.99 > 0.01 > data["curve"][-1]["fraction"]
+
+    owc = {"sequence": "ACGTACGGATGC", "conditions": {"salt_correction": "owczarzy"}}
+    status, data = post(client, "/duplex", owc)
+    assert status == 200 and data["salt_correction"] == "owczarzy"
+    body = {"forward": "ACGTACGGATGC", "conditions": owc["conditions"]}
+    status, data = post(client, "/analyse", body)
+    assert status == 200
 
     status, data = post(client, "/duplex", {"sequence": "ACGUACGGA", "hybrid": "rna/dna"})
     assert status == 200 and data["oligo"] == "ACGUACGGA" and data["inosines"] == 0
