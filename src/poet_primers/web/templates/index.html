@@ -96,6 +96,7 @@
     <button role="tab" data-tab="qpcr" aria-selected="false">Real-time PCR</button>
     <button role="tab" data-tab="sequencing" aria-selected="false">Sequencing</button>
     <button role="tab" data-tab="analyse" aria-selected="false">Primer analysis</button>
+    <button role="tab" data-tab="duplex" aria-selected="false">Duplex Tm</button>
     <button role="tab" data-tab="universal" aria-selected="false">DegePrime</button>
     <button role="tab" data-tab="degenerate" aria-selected="false">Degenerate analysis</button>
     <button role="tab" data-tab="autodimer" aria-selected="false">AutoDimer</button>
@@ -227,6 +228,56 @@
     <section class="results" aria-live="polite">
       <div class="status" data-role="status"></div>
       <div class="details" data-role="details" hidden></div>
+    </section>
+  </section>
+
+  <!-- Duplex Tm -->
+  <section class="panel" id="tab-duplex" data-mode="duplex" role="tabpanel" hidden>
+    <form class="inputs" novalidate>
+      <fieldset class="card">
+        <legend>Oligo (5′→3′)</legend>
+        <p class="help">The oligo is paired with its fully complementary target. Use A, C, G, T or U; T and U are read according to the oligo's chemistry. I is inosine (DNA/DNA only, internal and not adjacent to another inosine).</p>
+        <label class="field"><span>Oligo</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ATGCGTACGITAGCATGC"></label>
+        <div class="grid two">
+          <label class="field">
+            <span>Duplex (oligo / target)</span>
+            <select data-path="hybrid">
+              <option value="dna/dna">DNA / DNA</option>
+              <option value="dna/rna">DNA / RNA</option>
+              <option value="rna/dna">RNA / DNA</option>
+              <option value="rna/rna">RNA / RNA</option>
+            </select>
+          </label>
+          <label class="field" title="Base on the target strand opposite each inosine">
+            <span>Inosine pairs with</span>
+            <select data-path="opposite">
+              <option value="C">C (most stable)</option>
+              <option value="A">A</option>
+              <option value="T">T</option>
+              <option value="G">G (least stable)</option>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Conditions</legend>
+        <p class="help">Nearest-neighbour parameters: SantaLucia (1998) for DNA/DNA, Xia et al. (1998) for RNA/RNA, Sugimoto et al. (1995) for RNA/DNA hybrids, Watkins &amp; SantaLucia (2005) for inosine. Salt correction after von Ahsen et al. (2001), derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
+        <div class="grid">
+          {{ num("conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
+          {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
+          {{ num("conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
+          {{ num("conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
+          {{ num("dmso_percent", "DMSO (%)", "any", 0) }}
+        </div>
+        <div class="row">
+          <button type="button" class="btn ghost small" data-action="duplex-prefs" title="Copy oligo, salt and dNTP concentrations from Preferences">Use reaction conditions from Preferences</button>
+        </div>
+      </fieldset>
+      <button type="submit" class="btn primary">Calculate Tm</button>
+    </form>
+    <section class="results" aria-live="polite">
+      <div class="status" data-role="status"></div>
+      <div class="details duplex" data-role="details" hidden></div>
     </section>
   </section>
 

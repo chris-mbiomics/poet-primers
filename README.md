@@ -23,6 +23,7 @@ and give identical output. What changed is listed under
 - [Getting started](#getting-started)
 - [Designing primers](#designing-primers)
 - [Checking primers you already have](#checking-primers-you-already-have)
+- [Duplex Tm: DNA, RNA, hybrids and inosine](#duplex-tm-dna-rna-hybrids-and-inosine)
 - [Universal primers from an alignment (DegePrime)](#universal-primers-from-an-alignment-degeprime)
 - [Degenerate (wobble) primers](#degenerate-wobble-primers)
 - [Screening a multiplex set (AutoDimer)](#screening-a-multiplex-set-autodimer)
@@ -174,6 +175,34 @@ length, GC, ΔH/ΔS/ΔG and every predicted primer-dimer, using the reaction
 conditions from *Preferences*. Use it to check primers from a paper or an
 older design before ordering.
 
+## Duplex Tm: DNA, RNA, hybrids and inosine
+
+The **Duplex Tm** tab gives the Tm, ΔG₃₇, ΔH and ΔS of one oligo bound to
+its fully complementary target, with a two-state melting curve. Pick the
+oligo and target chemistry (DNA/DNA, DNA/RNA, RNA/DNA or RNA/RNA); T and U
+are read according to the oligo's chemistry. Nearest-neighbour parameters:
+
+| Duplex | Parameters |
+| --- | --- |
+| DNA/DNA | SantaLucia (1998), the same as the rest of POET |
+| RNA/RNA | Xia et al. (1998), with terminal A·U penalty |
+| DNA/RNA, RNA/DNA | Sugimoto et al. (1995), looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
+| Inosine (I) | Watkins & SantaLucia (2005), DNA/DNA only |
+
+Inosine parameters exist only for internal inosines that are not next to
+another inosine, so terminal and adjacent inosines are rejected. The table
+shows the result with every inosine facing C, A, T or G; with two to six
+inosines the Tm range over every combination of opposing bases is given too.
+
+The tab has its own oligo, Na⁺/K⁺, Mg²⁺, dNTP and DMSO fields (start from
+*Preferences*, or copy them again with *Use reaction conditions from
+Preferences*). Salt is corrected as elsewhere in POET (von Ahsen et al.
+2001); that correction was derived for DNA and is only an approximation for
+RNA-containing duplexes. DMSO lowers Tm by 0.6 °C per % (Primer3's default).
+Self-complementary DNA/DNA and RNA/RNA oligos use the symmetry correction and
+C_T instead of C_T/4, so their Tm can differ from *Primer analysis*, which
+keeps PerlPrimer's formula.
+
 ## Universal primers from an alignment (DegePrime)
 
 Primers meant for a whole group of organisms, such as 16S rRNA primers for
@@ -239,8 +268,9 @@ The **Degenerate analysis** tab describes that pool:
    most degenerate codes (3: B, D, H, V and N; 4: N only).
 
 Tm is only calculated for pools of up to 4,096 oligos; %GC is exact for any
-pool size. There are no nearest-neighbour parameters for inosine, so the Tm
-of the inosine primer is not calculated.
+pool size. The Tm of the inosine primer is not calculated here; paste it into
+the *Duplex Tm* tab, which has inosine parameters for internal, non-adjacent
+inosines.
 
 ## Screening a multiplex set (AutoDimer)
 
@@ -450,6 +480,7 @@ src/poet_primers/
   report.py      primer analysis, sequence maps, text reports
   autodimer.py   AutoDimer primer-dimer and hairpin screening of oligo sets
   degenerate.py  degenerate (IUPAC) primer pools, sequence logo data, inosine
+  duplex.py      Tm of DNA/DNA, RNA/RNA and RNA/DNA duplexes, inosine pairs
   universal.py   DegePrime port: alignment trimming, universal degenerate primers
   cli.py         command-line entry point (no command: desktop window)
   desktop.py     standalone desktop window (pywebview) for `serve --window`

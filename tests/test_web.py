@@ -210,6 +210,33 @@ def test_degenerate_errors(client: FlaskClient, body: dict[str, object], message
     assert status == 400 and message in data["error"]
 
 
+def test_duplex(client: FlaskClient) -> None:
+    body = {"sequence": "atgcgtacgitagcatgc", "opposite": "T", "dmso_percent": 2}
+    status, data = post(client, "/duplex", body)
+    assert status == 200
+    assert data["oligo"] == "ATGCGTACGITAGCATGC" and data["target"][9] == "T"
+    assert [p["base"] for p in data["partners"]] == ["C", "A", "T", "G"]
+    assert data["thermo"] == data["partners"][2]["thermo"]
+    assert data["curve"][0]["fraction"] > 0.99 > 0.01 > data["curve"][-1]["fraction"]
+
+    status, data = post(client, "/duplex", {"sequence": "ACGUACGGA", "hybrid": "rna/dna"})
+    assert status == 200 and data["oligo"] == "ACGUACGGA" and data["inosines"] == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"sequence": "ACGIACG", "hybrid": "rna/rna"}, "DNA/DNA"),
+        ({"sequence": "ACGT", "hybrid": "dna/xna"}, "invalid value"),
+        ({"sequence": "ACGTIA", "opposite": "N"}, "Inosine can face"),
+        ({"sequence": "ACGT", "conditions": {"oligo_nm": 0}}, "concentration"),
+    ],
+)
+def test_duplex_errors(client: FlaskClient, body: dict[str, object], message: str) -> None:
+    status, data = post(client, "/duplex", body)
+    assert status == 400 and message in data["error"]
+
+
 UNIVERSAL_ALIGNMENT = """\
 >a1 Bacteria;Firmicutes;Bacilli
 AGAGTTTGATCCTGGCTCAG-ACGAACGCT
