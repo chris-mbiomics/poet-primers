@@ -207,8 +207,8 @@ Pick a high-coverage position near each end of the region you want to
 amplify, use the second primer's reverse complement, and check the pair on
 the **Primer analysis** and **AutoDimer** tabs. *Open in Degenerate analysis*
 shows a primer's full oligo pool, and *Export DegePrime TSV* saves the
-results table. Searches of up to about 1,000 sequences by 2,000 columns take
-seconds.
+results table (DegePrime's columns plus `PrimerRevComp`). Searches of up
+to about 1,000 sequences by 2,000 columns take seconds.
 
 This is a port of DegePrime by Hugerth et al.; see
 [DegePrime details](#degeprime-details) for how it works and where it
