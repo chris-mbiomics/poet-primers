@@ -1,0 +1,61 @@
+# Changelog
+
+All notable changes to POET are listed here. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [2.1.0] - 2026-12-01
+
+### Added
+
+- Duplex Tm tab (`/api/duplex`): the Tm of an oligo on its complementary
+  DNA or RNA target, with a two-state melting curve, DMSO correction and
+  handling for self-complementary oligos. Parameters:
+  - DNA/DNA: SantaLucia (1998), with internal, non-adjacent inosines from
+    Watkins & SantaLucia (2005).
+  - RNA/RNA: Zuber et al. (2022), with I·C pairs from Wright et al. (2018).
+  - RNA/DNA: Banerjee et al. (2020, corrected 2021) or Sugimoto et al. (1995).
+- Preferences: choose the salt correction. von Ahsen et al. (2001) stays the
+  default, so PerlPrimer parity is unchanged. Owczarzy et al. (2004/2008,
+  monovalent and Mg²⁺) applies to every Tm in POET. Primer-dimer ΔG keeps
+  the von Ahsen Na⁺ equivalent.
+- DegePrime: the results table has a sortable "Rev. comp. (5'→3')" column
+  next to the primer, and the web TSV export adds a `PrimerRevComp` column
+  after `PrimerSeq`. The Python `to_tsv` keeps DegePrime.pl's exact format.
+
+### Fixed
+
+- Desktop window: Copy buttons no longer crash the app (Linux AppImage,
+  Qt/PyQt6). Clipboard permission requests are now granted, everything else
+  is denied.
+
+## [2.0.3] - 2026-11-29
+
+### Fixed
+
+- DegePrime works on Windows: large searches no longer fail with
+  "cannot find context for 'forkserver'" (falls back to `spawn`).
+- Tests run on Linux, Windows and macOS in CI.
+
+## [2.0.2] - 2026-11-24
+
+### Fixed
+
+- AppImage uses the host's `libgbm` (fixes a white window).
+- A second window falls back to a free port when 8765 is busy.
+
+## [2.0.1] - 2026-11-24
+
+### Fixed
+
+- AppImage uses the host's `libstdc++` (fixes a GLX crash with Mesa 25).
+
+## [2.0.0] - 2026-11-24
+
+First release with standalone binaries (Linux AppImage, Windows exe,
+macOS dmg) and the standalone desktop window.
+
+[2.1.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.3...v2.1.0
+[2.0.3]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.2...v2.0.3
+[2.0.2]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.1...v2.0.2
+[2.0.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/chris-mbiomics/poet-primers/releases/tag/v2.0.0
