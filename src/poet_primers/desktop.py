@@ -142,6 +142,8 @@ def run_window(port: int) -> int:
             width=1280,
             height=900,
             min_size=(800, 600),
+            # pywebview disables text selection by default; results must be selectable and copyable.
+            text_select=True,
         )
         storage = _data_dir()
         storage.mkdir(parents=True, exist_ok=True)

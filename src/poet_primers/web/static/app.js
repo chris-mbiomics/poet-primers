@@ -20,6 +20,61 @@
 
   const fmt = (v, digits = 2) => (typeof v === "number" ? v.toFixed(digits) : v ?? "");
 
+  // True while text is selected: a click that ends a drag-selection must not
+  // select a row (which re-renders the table and drops the selection) or copy.
+  const selectingText = () => !(window.getSelection()?.isCollapsed ?? true);
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Clipboard API unavailable (e.g. some desktop webviews): legacy fallback.
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.append(area);
+      area.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {}
+      area.remove();
+      return ok;
+    }
+  }
+
+  let toastTimer;
+  function toast(message) {
+    let el = $(".toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "toast";
+      el.setAttribute("role", "status");
+      document.body.append(el);
+    }
+    el.textContent = message;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+  }
+
+  // Sequence cells in result tables (marked data-copy-seq) copy themselves on click.
+  // Capture phase: runs before row handlers that re-render the table.
+  const COPY_ATTRS = 'data-copy-seq title="Click to copy"';
+  document.addEventListener(
+    "click",
+    async (event) => {
+      const cell = event.target instanceof Element && event.target.closest("[data-copy-seq]");
+      if (!cell || selectingText()) return;
+      const seq = cell.textContent.trim();
+      if (!seq) return;
+      toast((await copyText(seq)) ? `Copied ${seq}` : "Copy failed");
+    },
+    true,
+  );
+
   async function api(path, body, { method = body ? "POST" : "GET", raw = false } = {}) {
     const response = await fetch(`/api${path}`, {
       method,
@@ -378,7 +433,7 @@
         .map(
           (row, r) =>
             `<tr data-row="${r}" aria-selected="${result.selected === row}">${cols
-              .map(([, key, kind]) => `<td class="${kind === "seq" ? "seq" : "num"}">${escapeHtml(kind === "tm" ? fmt(row[key]) : row[key])}</td>`)
+              .map(([, key, kind]) => `<td ${kind === "seq" ? `class="seq" ${COPY_ATTRS}` : 'class="num"'}>${escapeHtml(kind === "tm" ? fmt(row[key]) : row[key])}</td>`)
               .join("")}</tr>`,
         )
         .join("")}</tbody>`;
@@ -394,7 +449,7 @@
       }),
     );
     $$("tbody tr", table).forEach((tr) =>
-      tr.addEventListener("click", () => selectRow(mode, panel, result.rows[Number(tr.dataset.row)])),
+      tr.addEventListener("click", () => selectingText() || selectRow(mode, panel, result.rows[Number(tr.dataset.row)])),
     );
   }
 
@@ -980,7 +1035,7 @@
             const s = sort && sort.col === i ? (sort.dir > 0 ? "ascending" : "descending") : "none";
             return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${numeric ? "num" : "seq"}">${escapeHtml(label)}</th>`;
           }).join("")}</tr></thead>
-          <tbody>${rows.map((r) => `<tr><td class="num">${r.index}</td><td class="seq">${marked(r.seq)}</td><td class="num">${fmt(r.tm, 1)}</td><td class="num">${fmt(r.gc, 1)}</td></tr>`).join("")}</tbody>
+          <tbody>${rows.map((r) => `<tr><td class="num">${r.index}</td><td class="seq" ${COPY_ATTRS}>${marked(r.seq)}</td><td class="num">${fmt(r.tm, 1)}</td><td class="num">${fmt(r.gc, 1)}</td></tr>`).join("")}</tbody>
         </table></div>`;
     }
 
@@ -1261,7 +1316,7 @@
           return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${kind === "seq" ? "seq" : "num"}" title="${escapeHtml(title)}">${escapeHtml(label)}</th>`;
         }).join("")}</tr></thead>` +
         `<tbody>${rows
-          .map((w) => `<tr data-pos="${w.pos}" aria-selected="${w === result.selected}">${UNIVERSAL_COLUMNS.map(([, key, kind]) => `<td class="${kind === "seq" ? "seq" : "num"}">${cell(w, key, kind)}</td>`).join("")}</tr>`)
+          .map((w) => `<tr data-pos="${w.pos}" aria-selected="${w === result.selected}">${UNIVERSAL_COLUMNS.map(([, key, kind]) => `<td ${kind === "seq" ? `class="seq" ${COPY_ATTRS}` : 'class="num"'}>${cell(w, key, kind)}</td>`).join("")}</tr>`)
           .join("")}</tbody>`;
       $$("th", table).forEach((th) =>
         th.addEventListener("click", () => {
@@ -1274,7 +1329,7 @@
         }),
       );
       const byPos = new Map(data.windows.map((w) => [w.pos, w]));
-      $$("tbody tr", table).forEach((tr) => tr.addEventListener("click", () => select(byPos.get(Number(tr.dataset.pos)))));
+      $$("tbody tr", table).forEach((tr) => tr.addEventListener("click", () => selectingText() || select(byPos.get(Number(tr.dataset.pos)))));
     }
 
     function copyButton(text) {
