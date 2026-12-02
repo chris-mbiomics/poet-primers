@@ -198,13 +198,19 @@ details .seq-box { padding: 10px 0 0; border: 0; }
 .results-table th {
   position: sticky; top: 0; z-index: 1;
   background: var(--surface-2); color: var(--muted); font-weight: 600; text-align: left;
-  padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap; user-select: none;
+  padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap;
 }
+/* Only headers that sort on click look clickable. */
+.results-table th[data-col] { cursor: pointer; user-select: none; }
 .results-table th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
 .results-table th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
 .results-table td { padding: 5px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .results-table td.seq { font-family: var(--mono); }
-.results-table td.num { text-align: right; }
+.results-table td.num, .results-table th.num { text-align: right; }
+/* Keep right-aligned header labels flush with their numbers: arrow on the left. */
+.results-table th.num[aria-sort="ascending"]::after, .results-table th.num[aria-sort="descending"]::after { content: none; }
+.results-table th.num[aria-sort="ascending"]::before { content: "▲ "; font-size: 9px; }
+.results-table th.num[aria-sort="descending"]::before { content: "▼ "; font-size: 9px; }
 .results-table tbody tr { cursor: pointer; }
 .results-table tbody tr:hover { background: var(--surface-2); }
 .results-table tbody tr[aria-selected="true"] { background: var(--accent-soft); }
@@ -250,8 +256,10 @@ pre { margin: 6px 0 0; font: 12px/1.35 var(--mono); overflow-x: auto; }
 .seqmap .s-outer { color: var(--outer); font-weight: 600; }
 .seqmap .s-feature { background: var(--feature-bg); }
 .seqmap .s-mark { background: var(--cpg); color: #fff; }
+/* The dark-theme highlight colours are light: white text on them is unreadable. */
+@media (prefers-color-scheme: dark) { .seqmap .s-fwd, .seqmap .s-rev, .seqmap .s-mark { color: #121615; } }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
-.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
 
 .cloning { border-top: 1px solid var(--border); padding-top: 12px; }
 .cloning .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -291,9 +299,11 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 /* AutoDimer */
 .results-table.autodimer tbody tr { cursor: default; }
 .results-table.autodimer td { vertical-align: top; }
-.results-table.autodimer td.labels { white-space: normal; }
+.results-table.autodimer td.labels { white-space: normal; min-width: 12em; }
 .results-table.autodimer td.labels .vs { color: var(--muted); font-size: 11px; }
 .results-table.autodimer pre { margin: 0; }
+/* The alignment column takes the spare width, so the number columns stay compact and both tables line up alike. */
+.results-table.autodimer th:last-child { width: 100%; }
 .autodimer-section h3 { margin: 4px 0 8px; }
 .autodimer-section h3 .muted { font-weight: 400; text-transform: none; letter-spacing: 0; }
 

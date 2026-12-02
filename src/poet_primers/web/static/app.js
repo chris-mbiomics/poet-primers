@@ -369,9 +369,9 @@
     const sort = result.sort;
     table.innerHTML =
       `<thead><tr>${cols
-        .map(([label], i) => {
+        .map(([label, , kind], i) => {
           const s = sort && sort.col === i ? (sort.dir > 0 ? "ascending" : "descending") : "none";
-          return `<th scope="col" data-col="${i}" aria-sort="${s}">${escapeHtml(label)}</th>`;
+          return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${kind === "seq" ? "seq" : "num"}">${escapeHtml(label)}</th>`;
         })
         .join("")}</tr></thead>` +
       `<tbody>${rows
@@ -813,7 +813,7 @@
           <h3>Inosine pairs</h3>
           <p class="muted">${data.inosines} inosine${data.inosines === 1 ? "" : "s"}, each facing the base shown (${data.hybrid === "rna/rna" ? "Wright et al. 2018; only I·C pairs have RNA parameters" : "Watkins &amp; SantaLucia 2005"}).</p>
           <div class="table-wrap"><table class="results-table partners">
-            <thead><tr><th>Pair</th><th>Tm (°C)</th><th>ΔG₃₇ (kcal/mol)</th><th>ΔH (kcal/mol)</th><th>ΔS (cal/K·mol)</th></tr></thead>
+            <thead><tr><th>Pair</th><th class="num">Tm (°C)</th><th class="num">ΔG₃₇ (kcal/mol)</th><th class="num">ΔH (kcal/mol)</th><th class="num">ΔS (cal/K·mol)</th></tr></thead>
             <tbody>${rows}</tbody></table></div>${spread}
         </div>`;
       }
@@ -978,7 +978,7 @@
         <div class="table-wrap"><table class="results-table variants">
           <thead><tr>${VARIANT_COLUMNS.map(([label, , numeric], i) => {
             const s = sort && sort.col === i ? (sort.dir > 0 ? "ascending" : "descending") : "none";
-            return `<th scope="col" data-col="${i}" aria-sort="${s}">${escapeHtml(label)}</th>`;
+            return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${numeric ? "num" : "seq"}">${escapeHtml(label)}</th>`;
           }).join("")}</tr></thead>
           <tbody>${rows.map((r) => `<tr><td class="num">${r.index}</td><td class="seq">${marked(r.seq)}</td><td class="num">${fmt(r.tm, 1)}</td><td class="num">${fmt(r.gc, 1)}</td></tr>`).join("")}</tbody>
         </table></div>`;
@@ -1256,9 +1256,9 @@
         return escapeHtml(w[key]);
       };
       table.innerHTML =
-        `<thead><tr>${UNIVERSAL_COLUMNS.map(([label, , , title], i) => {
+        `<thead><tr>${UNIVERSAL_COLUMNS.map(([label, , kind, title], i) => {
           const s = sort && sort.col === i ? (sort.dir > 0 ? "ascending" : "descending") : "none";
-          return `<th scope="col" data-col="${i}" aria-sort="${s}" title="${escapeHtml(title)}">${escapeHtml(label)}</th>`;
+          return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${kind === "seq" ? "seq" : "num"}" title="${escapeHtml(title)}">${escapeHtml(label)}</th>`;
         }).join("")}</tr></thead>` +
         `<tbody>${rows
           .map((w) => `<tr data-pos="${w.pos}" aria-selected="${w === result.selected}">${UNIVERSAL_COLUMNS.map(([, key, kind]) => `<td class="${kind === "seq" ? "seq" : "num"}">${cell(w, key, kind)}</td>`).join("")}</tr>`)
@@ -1499,7 +1499,7 @@
         `<thead><tr>${AUTODIMER_COLUMNS.map(([label, , numeric], i) => {
           const s = sort && sort.col === i ? (sort.dir > 0 ? "ascending" : "descending") : "none";
           const text = i === 4 ? `ΔG at ${result.settings.settings.dg_temp_c} °C (kcal/mol)` : label;
-          return `<th scope="col" data-col="${i}" aria-sort="${s}" ${numeric ? "" : 'class="text"'}>${escapeHtml(text)}</th>`;
+          return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${numeric ? "num" : "text"}">${escapeHtml(text)}</th>`;
         }).join("")}</tr></thead>` +
         `<tbody>${rows
           .map(
