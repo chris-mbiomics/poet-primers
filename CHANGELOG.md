@@ -3,6 +3,23 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] - 2026-12-02
+
+### Fixed
+
+- Desktop window: text in the results can be selected and copied with
+  Ctrl+C again (pywebview disabled text selection by default).
+- Click a sequence in a results table to copy it: primers in the design
+  tables, primer and reverse complement in DegePrime, and the oligos of a
+  degenerate pool. A short message confirms the copy.
+- Selecting text inside a table row no longer selects the row and loses the
+  selection.
+- Numeric column headers are right-aligned like their values in every
+  results table.
+- Dark mode: primer and CpG highlights in the sequence map are readable.
+- Only sortable table headers look clickable; AutoDimer's primer-dimer and
+  hairpin tables have consistent column widths.
+
 ## [2.1.0] - 2026-12-01
 
 ### Added
@@ -54,6 +71,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.1.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.1...v2.0.2
