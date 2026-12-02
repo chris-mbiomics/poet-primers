@@ -84,6 +84,7 @@ def test_run_window_lifecycle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
     def create_window(title: str, url: str, **kwargs: Any) -> object:
         seen["title"], seen["url"], seen["api"] = title, url, kwargs["js_api"]
+        seen["text_select"] = kwargs.get("text_select")
         return object()
 
     def start(**kwargs: Any) -> None:
@@ -101,6 +102,7 @@ def test_run_window_lifecycle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert desktop.run_window(0) == 0
     assert seen["status"] == 200
     assert seen["title"] == "Primer & Oligo Evaluation Toolkit"
+    assert seen["text_select"] is True
     assert seen["start"] == {
         "gui": None,
         "private_mode": False,
