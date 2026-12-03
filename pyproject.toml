@@ -17,7 +17,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "Framework :: Flask",
 ]
-dependencies = ["flask>=3.0"]
+dependencies = ["flask>=3.0", "biopython>=1.80"]
 
 [project.optional-dependencies]
 server = ["waitress>=3.0"]

@@ -3,6 +3,30 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Duplex Tm now uses Biopython (`Bio.SeqUtils.MeltingTemp`) for the
+  nearest-neighbour Tm, salt and DMSO corrections; Biopython is a new
+  dependency. DNA/DNA results are unchanged (same SantaLucia 1998 table).
+  RNA/RNA defaults to Chen et al. (2012) instead of Zuber et al. (2022);
+  Xia et al. (1998) and Freier et al. (1986) are also available, as are
+  SantaLucia & Hicks (2004), Sugimoto (1996) and Breslauer (1986) for
+  DNA/DNA. Banerjee et al. (2020) and the RNA I·C pairs are kept.
+- Duplex Tm: the oligo and target chemistry are chosen with DNA/RNA toggles,
+  and DNA (blue, solid backbone) and RNA (amber, beaded backbone) strands
+  are drawn distinctly throughout.
+
+### Added
+
+- Duplex Tm: editable binding site. Click a target base to introduce a
+  mismatch or G·U wobble, leave the oligo's ends unpaired or add a dangling
+  base; the Tm is compared with the perfect match and both melting curves
+  are drawn. API: `target`, `dna_params` and `rna_params` request fields;
+  `pairs`, `mismatches`, `complement`, `perfect`, `perfect_curve` and
+  `params` in the response (replacing `rna_dna_params`).
+
 ## [2.1.1] - 2026-12-02
 
 ### Fixed

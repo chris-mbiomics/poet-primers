@@ -775,11 +775,45 @@
   // ------------------------------------------------------------ duplex Tm
 
   const DUPLEX_KEY = "poet.duplex.v1";
-  const HYBRID_NAMES = { "dna/dna": ["DNA", "DNA"], "dna/rna": ["DNA", "RNA"], "rna/dna": ["RNA", "DNA"], "rna/rna": ["RNA", "RNA"] };
+  const DUPLEX_SITE_KEY = "poet.duplex.site.v1";
+  const GAP = "-";
+  const PARAM_LABELS = {
+    santalucia1998: "SantaLucia 1998", santalucia2004: "SantaLucia & Hicks 2004", sugimoto1996: "Sugimoto 1996",
+    breslauer1986: "Breslauer 1986", chen2012: "Chen 2012", xia1998: "Xia 1998", freier1986: "Freier 1986",
+    sugimoto1995: "Sugimoto 1995", banerjee2020: "Banerjee 2020",
+  };
+  const PAIR_NAMES = {
+    match: "Watson–Crick pair", wobble: "G·U wobble pair", inosine: "inosine pair", mismatch: "mismatch", unpaired: "unpaired",
+  };
+  const chemOf = (hybrid) => hybrid.split("/");
+  const chemTag = (chem, role = "") =>
+    `<span class="chem-tag ${chem}">${chem.toUpperCase()}${role ? `<small>${role}</small>` : ""}</span>`;
+
+  // Target base pairing with an oligo base, in the target's chemistry.
+  function complementBase(base, targetChem) {
+    const comp = { A: "T", C: "G", G: "C", T: "A", U: "A", I: "C" }[base];
+    return targetChem === "rna" && comp === "T" ? "U" : comp;
+  }
+
+  function pairKind(oligoBase, targetBase, hybrid) {
+    if (targetBase === GAP) return "unpaired";
+    if (oligoBase === "I") return "inosine";
+    const [, tc] = chemOf(hybrid);
+    if (complementBase(oligoBase, tc) === targetBase) return "match";
+    if (hybrid === "rna/rna" && [oligoBase, targetBase].sort().join("") === "GU") return "wobble";
+    return "mismatch";
+  }
+
+  function bondHtml(kind, oligoBase) {
+    if (kind === "unpaired") return "";
+    if (kind === "mismatch") return '<span class="x" aria-hidden="true">×</span>';
+    const n = kind === "match" && "GC".includes(oligoBase) ? 3 : 2;
+    return "<i></i>".repeat(n);
+  }
 
   function curveSvg(data, width) {
-    const W = Math.max(320, width || 700), H = 220;
-    const left = 40, right = 14, top = 14, bottom = 30;
+    const W = Math.max(320, width || 700), H = 230;
+    const left = 40, right = 14, top = 26, bottom = 30;
     const pw = W - left - right, ph = H - top - bottom;
     const pts = data.curve;
     const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
@@ -792,14 +826,24 @@
     for (let t = Math.ceil(t0 / 10) * 10; t <= t1; t += 10) {
       xTicks.push(`<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${top + ph}"/><text x="${x(t)}" y="${top + ph + 14}" text-anchor="middle">${t}</text>`);
     }
-    const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.fraction).toFixed(1)}`).join("");
-    const tm = data.thermo.tm;
-    const tmMark = tm >= t0 && tm <= t1
-      ? `<line class="tm-line" x1="${x(tm)}" x2="${x(tm)}" y1="${top}" y2="${top + ph}"/><circle class="tm-dot" cx="${x(tm)}" cy="${y(0.5)}" r="3.5"/>
-         <text class="tm-label" x="${x(tm) + (x(tm) > left + pw - 90 ? -6 : 6)}" y="${top + 11}" text-anchor="${x(tm) > left + pw - 90 ? "end" : "start"}">Tm ${tm.toFixed(1)} °C</text>`
+    const line = (points) => points.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.fraction).toFixed(1)}`).join("");
+    const area = `${line(pts)}L${x(t1).toFixed(1)} ${y(0)}L${x(t0).toFixed(1)} ${y(0)}Z`;
+    const marker = (tm, cls, label) => {
+      if (tm < t0 || tm > t1) return "";
+      const flip = x(tm) > left + pw - 110;
+      return `<line class="tm-line ${cls}" x1="${x(tm)}" x2="${x(tm)}" y1="${top}" y2="${top + ph}"/><circle class="tm-dot ${cls}" cx="${x(tm)}" cy="${y(0.5)}" r="4"/>
+        <text class="tm-label ${cls}" x="${x(tm) + (flip ? -7 : 7)}" y="${y(0.5) - 8}" text-anchor="${flip ? "end" : "start"}">${label} ${tm.toFixed(1)} °C</text>`;
+    };
+    const perfect = data.perfect && data.perfect_curve.length
+      ? `<path class="curve perfect" d="${line(data.perfect_curve)}"/>${marker(data.perfect.tm, "perfect", "perfect")}`
+      : "";
+    const legend = data.perfect
+      ? `<g class="legend" transform="translate(${left + pw - 210} 8)"><line class="curve" x1="0" x2="18" y1="0" y2="0"/><text x="23" y="3.5">this binding site</text>
+         <line class="curve perfect" x1="118" x2="136" y1="0" y2="0"/><text x="141" y="3.5">perfect match</text></g>`
       : "";
     return `<svg class="curve-plot" viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Melting curve">
-      ${yTicks}${xTicks.join("")}<path class="curve" d="${path}"/>${tmMark}
+      <defs><linearGradient id="curve-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+      ${yTicks}${xTicks.join("")}<path class="curve-area" d="${area}"/>${perfect}<path class="curve" d="${line(pts)}"/>${marker(data.thermo.tm, "", "Tm")}${legend}
       <text x="${left + pw / 2}" y="${H - 3}" text-anchor="middle">temperature (°C)</text>
       <text transform="translate(11 ${top + ph / 2}) rotate(-90)" text-anchor="middle">fraction in duplex</text></svg>`;
   }
@@ -808,7 +852,12 @@
     const panel = $("#tab-duplex");
     const form = $("form", panel);
     const box = $('[data-role="details"]', panel);
+    const hybridInput = field(panel, "hybrid");
     let result = null;
+    // Edited binding site (3'→5', oligo length + 2) for `site.oligo`; "" is the perfect complement.
+    let site = { oligo: "", target: "" };
+    const savedSite = storageGet(DUPLEX_SITE_KEY);
+    if (savedSite && typeof savedSite.oligo === "string" && typeof savedSite.target === "string") site = savedSite;
 
     const prefsConditions = () => {
       const { oligo_nm, monovalent_mm, mg_mm, dntp_mm } = state.prefs.conditions;
@@ -816,20 +865,45 @@
     };
     // The salt correction method is a global preference, not a field of this tab.
     const saltCorrection = () => state.prefs.conditions.salt_correction ?? state.defaults.conditions.salt_correction;
-    fillForm(form, { sequence: "", hybrid: "dna/dna", rna_dna_params: "sugimoto1995", opposite: "C", dmso_percent: 0, conditions: prefsConditions() });
+    fillForm(form, {
+      sequence: "", hybrid: "dna/dna", dna_params: "santalucia1998", rna_params: "chen2012",
+      rna_dna_params: "sugimoto1995", opposite: "C", dmso_percent: 0, conditions: prefsConditions(),
+    });
     const saved = storageGet(DUPLEX_KEY);
     if (saved && typeof saved === "object") fillForm(form, saved);
-    // Show the RNA/DNA parameter choice only for hybrids; RNA inosines can only face C.
+    if (!/^(dna|rna)\/(dna|rna)$/.test(hybridInput.value)) hybridInput.value = "dna/dna";
+
+    const save = () => storageSet(DUPLEX_KEY, readForm(form));
+    const saveSite = () => storageSet(DUPLEX_SITE_KEY, site);
+    const normalisedOligo = () => field(panel, "sequence").value.replace(/\s/g, "").toUpperCase();
+
+    // Strand chemistry toggles, the parameter set that applies, and RNA inosines (only I·C).
     const syncHybrid = () => {
-      const hybrid = field(panel, "hybrid").value;
-      $('[data-role="rna-dna-params"]', panel).hidden = !["dna/rna", "rna/dna"].includes(hybrid);
+      const hybrid = hybridInput.value;
+      const [oc, tc] = chemOf(hybrid);
+      $$(".strand-pick", panel).forEach((row) => {
+        const chem = row.dataset.strand === "oligo" ? oc : tc;
+        row.dataset.chem = chem;
+        $$(".chem-btn", row).forEach((b) => b.setAttribute("aria-checked", String(b.dataset.chem === chem)));
+      });
+      const kind = oc === tc ? hybrid : "hybrid";
+      $$("[data-params]", panel).forEach((el) => (el.hidden = el.dataset.params !== kind));
       const opposite = field(panel, "opposite");
       $$("option", opposite).forEach((o) => (o.disabled = hybrid === "rna/rna" && o.value !== "C"));
       if (opposite.selectedOptions[0]?.disabled) opposite.value = "C";
     };
+    $$(".strand-pick", panel).forEach((row) =>
+      $$(".chem-btn", row).forEach((button) =>
+        button.addEventListener("click", () => {
+          const [oc, tc] = chemOf(hybridInput.value);
+          hybridInput.value = row.dataset.strand === "oligo" ? `${button.dataset.chem}/${tc}` : `${oc}/${button.dataset.chem}`;
+          syncHybrid();
+          save();
+          if (result) run(null);
+        }),
+      ),
+    );
     syncHybrid();
-    field(panel, "hybrid").addEventListener("change", syncHybrid);
-    const save = () => storageSet(DUPLEX_KEY, readForm(form));
     form.addEventListener("input", save);
     form.addEventListener("change", save);
     $('[data-action="duplex-prefs"]', panel).addEventListener("click", () => {
@@ -838,16 +912,186 @@
       if (result) run(null);
     });
 
-    const tile = (label, value, note = "") =>
-      `<div class="tile"><span class="label">${label}</span><span class="value">${value}</span>${note ? `<span class="note">${note}</span>` : ""}</div>`;
-    const inosineHtml = (seq) => escapeHtml(seq).replace(/I/g, '<span class="ino">I</span>');
+    const tile = (label, value, note = "", cls = "") =>
+      `<div class="tile ${cls}"><span class="label">${label}</span><span class="value">${value}</span>${note ? `<span class="note">${note}</span>` : ""}</div>`;
 
+    // ---- binding site view
+    const CELL = 28;
+
+    function siteHtml(data) {
+      const [oc, tc] = chemOf(data.hybrid);
+      const n = data.oligo.length;
+      const target = data.target;
+      const firstPaired = target.slice(1, -1).search(/[^-]/);
+      const lastPaired = n - 1 - [...target.slice(1, -1)].reverse().join("").search(/[^-]/);
+      let ruler = "", oligo = "", bonds = "", strand = "";
+      for (let c = 0; c < n + 2; c++) {
+        const i = c - 1;
+        const flank = c === 0 || c === n + 1;
+        const t = target[c];
+        ruler += `<span class="dx-num">${!flank && (i === 0 || (i + 1) % 5 === 0) ? i + 1 : ""}</span>`;
+        if (flank) {
+          oligo += '<span class="dx-cell"></span>';
+          bonds += '<span class="dx-bond"></span>';
+          const end = c === 0 ? firstPaired === 0 : lastPaired === n - 1;
+          const where = c === 0 ? "past the oligo's 5′ end" : "past the oligo's 3′ end";
+          strand += t === GAP
+            ? (end ? `<button type="button" class="dx-cell dx-base slot" data-col="${c}" title="Add a dangling target base ${where}">+</button>` : '<span class="dx-cell"></span>')
+            : `<button type="button" class="dx-cell dx-base ${tc} dangle" data-col="${c}" title="Dangling base ${where}">${t}</button>`;
+          continue;
+        }
+        const b = data.oligo[i];
+        const kind = data.pairs[i];
+        oligo += `<span class="dx-cell dx-base ${oc} k-${kind}${b === "I" ? " ino" : ""}" title="${b}${i + 1}">${b}</span>`;
+        bonds += `<span class="dx-bond k-${kind}" title="${b}${i + 1}·${t === GAP ? "–" : t}: ${PAIR_NAMES[kind]}">${bondHtml(kind, b)}</span>`;
+        strand += t === GAP
+          ? `<button type="button" class="dx-cell dx-base slot" data-col="${c}" title="Unpaired: no target base opposite ${b}${i + 1}">·</button>`
+          : `<button type="button" class="dx-cell dx-base ${tc} k-${kind}" data-col="${c}" title="${PAIR_NAMES[kind]} opposite ${b}${i + 1}: click to change">${t}</button>`;
+      }
+      const span = (from, to) => `style="left:${from * CELL + CELL / 2}px;width:${(to - from) * CELL}px"`;
+      const tFirst = target.search(/[^-]/), tLast = target.length - 1 - [...target].reverse().join("").search(/[^-]/);
+      const row = (cls, label, cells, end, backbone = "") =>
+        `<div class="dx-row ${cls}"><span class="dx-lab">${label}</span><span class="dx-cells" style="width:${(n + 2) * CELL}px">${backbone}${cells}</span><span class="dx-end">${end}</span></div>`;
+      const custom = data.target !== data.complement;
+      return `<div class="duplex-site">
+        <div class="dx-head"><h3>Binding site</h3>
+          <span class="dx-summary">${data.mismatches ? `<span class="pill bad">${data.mismatches} mismatch${data.mismatches === 1 ? "" : "es"}</span>` : ""}
+          ${data.pairs.includes("wobble") ? `<span class="pill wob">${data.pairs.filter((p) => p === "wobble").length} G·U</span>` : ""}
+          ${data.pairs.includes("unpaired") ? `<span class="pill">${data.pairs.filter((p) => p === "unpaired").length} unpaired</span>` : ""}
+          ${data.target[0] !== GAP || data.target[n + 1] !== GAP ? `<span class="pill">dangling end${data.target[0] !== GAP && data.target[n + 1] !== GAP ? "s" : ""}</span>` : ""}
+          ${!custom ? '<span class="pill good">perfect match</span>' : ""}</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn ghost small" data-action="site-reset" ${custom ? "" : "disabled"}>Reset to perfect match</button></div>
+        <div class="dx-scroll">
+          ${row("ruler", "", ruler, "")}
+          ${row(`strand ${oc}`, `${chemTag(oc, "oligo")}<b>5′</b>`, oligo, "<b>3′</b>", `<span class="dx-backbone" ${span(1, n)}></span>`)}
+          ${row("bonds", "", bonds, "")}
+          ${row(`strand ${tc} target`, `${chemTag(tc, "target")}<b>3′</b>`, strand, "<b>5′</b>", tFirst < 0 ? "" : `<span class="dx-backbone" ${span(tFirst, tLast)}></span>`)}
+        </div>
+        <div class="dx-legend">
+          <span><span class="lg-strand dna"></span>DNA</span><span><span class="lg-strand rna"></span>RNA</span>
+          <span><span class="dx-bond k-match"><i></i><i></i></span>Watson–Crick</span>
+          <span><span class="dx-bond k-wobble"><i></i><i></i></span>G·U wobble</span>
+          <span><span class="dx-bond k-inosine"><i></i><i></i></span>inosine</span>
+          <span><span class="dx-bond k-mismatch"><span class="x">×</span></span>mismatch</span>
+          <span class="muted">Click a target base to introduce a mismatch, unpair an end or add a dangling base.</span>
+        </div>
+      </div>`;
+    }
+
+    // ---- base picker popover
+    let popover = null;
+    const closePopover = () => {
+      popover?.remove();
+      popover = null;
+    };
+
+    function openPopover(button) {
+      closePopover();
+      const { data } = result;
+      const [, tc] = chemOf(data.hybrid);
+      const c = Number(button.dataset.col);
+      const n = data.oligo.length;
+      const flank = c === 0 || c === n + 1;
+      const i = c - 1;
+      const oligoBase = flank ? null : data.oligo[i];
+      const current = data.target[c];
+      const bases = ["A", "C", "G", tc === "rna" ? "U" : "T"];
+      const paired = data.pairs.filter((p) => p !== "unpaired").length;
+      const options = bases.map((base) => {
+        const kind = flank ? "dangle" : pairKind(oligoBase, base, data.hybrid);
+        const label = flank ? "dangling base" : PAIR_NAMES[kind];
+        return `<button type="button" class="pop-base ${tc} k-${kind}${base === current ? " current" : ""}" data-base="${base}" title="${label}"><b>${base}</b><small>${flank ? "dangling" : kind === "match" ? "match" : kind === "mismatch" ? "mismatch" : kind}</small></button>`;
+      });
+      const canRemove = flank ? current !== GAP : current !== GAP && paired > 2;
+      options.push(`<button type="button" class="pop-base none${current === GAP ? " current" : ""}" data-base="${GAP}" ${canRemove || current === GAP ? "" : "disabled"} title="${flank ? "No dangling base" : "Leave unpaired (and everything from here to the nearer end)"}"><b>–</b><small>none</small></button>`);
+      const title = flank
+        ? `Target base past the oligo's ${c === 0 ? "5′" : "3′"} end`
+        : `Target base opposite <b>${oligoBase}${i + 1}</b>`;
+      popover = document.createElement("div");
+      popover.className = "dx-pop";
+      popover.setAttribute("role", "menu");
+      popover.innerHTML = `<div class="pop-title">${title}</div><div class="pop-bases">${options.join("")}</div>`;
+      // Placed in the (unclipped) site card, under the clicked cell.
+      const host = $(".duplex-site", box);
+      host.append(popover);
+      const cell = button.getBoundingClientRect(), frame = host.getBoundingClientRect();
+      const leftPos = cell.left - frame.left + cell.width / 2 - popover.offsetWidth / 2;
+      popover.style.left = `${Math.max(6, Math.min(leftPos, host.clientWidth - popover.offsetWidth - 6))}px`;
+      popover.style.top = `${cell.bottom - frame.top + 8}px`;
+      popover.style.setProperty("--arrow", `${cell.left - frame.left + cell.width / 2 - parseFloat(popover.style.left)}px`);
+      $(".pop-base:not([disabled])", popover)?.focus();
+      popover.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const pick = event.target.closest(".pop-base");
+        if (!pick || pick.disabled) return;
+        closePopover();
+        editSite(c, pick.dataset.base);
+      });
+    }
+
+    document.addEventListener("click", (event) => {
+      if (popover && !popover.contains(event.target) && !event.target.closest("[data-col]")) closePopover();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closePopover();
+    });
+
+    function editSite(c, base) {
+      const { data } = result;
+      const [, tc] = chemOf(data.hybrid);
+      const n = data.oligo.length;
+      const t = [...data.target];
+      if (c === 0 || c === n + 1) {
+        t[c] = base;
+      } else if (base === GAP) {
+        // Unpair from this position to the nearer end of the paired run, and drop the dangling base there.
+        const core = t.slice(1, -1);
+        const first = core.findIndex((x) => x !== GAP), last = n - 1 - [...core].reverse().findIndex((x) => x !== GAP);
+        const i = c - 1;
+        const [from, to] = i - first <= last - i ? [first, i] : [i, last];
+        for (let k = from; k <= to; k++) t[k + 1] = GAP;
+        if (from === first) t[0] = GAP;
+        if (to === last) t[n + 1] = GAP;
+        if (t.slice(1, -1).filter((x) => x !== GAP).length < 2) return;
+      } else {
+        // Pairing an unpaired base pairs everything between it and the paired run (no bulges).
+        t[c] = base;
+        const i = c - 1;
+        const others = t.slice(1, -1).flatMap((x, k) => (k !== i && x !== GAP ? [k] : []));
+        const from = Math.min(i, ...others), to = Math.max(i, ...others);
+        for (let k = from; k <= to; k++) if (t[k + 1] === GAP) t[k + 1] = complementBase(data.oligo[k], tc);
+      }
+      site = { oligo: data.oligo, target: t.join("") };
+      saveSite();
+      run(null);
+    }
+
+    box.addEventListener("click", (event) => {
+      const cell = event.target.closest("[data-col]");
+      if (cell && result) {
+        event.stopPropagation();
+        if (popover && popover.dataset.for === cell.dataset.col) closePopover();
+        else {
+          openPopover(cell);
+          popover.dataset.for = cell.dataset.col;
+        }
+        return;
+      }
+      if (event.target.closest('[data-action="site-reset"]')) resetSite();
+    });
+
+    function resetSite() {
+      site = { oligo: "", target: "" };
+      saveSite();
+      run(null);
+    }
+
+    // ---- results
     function render() {
       const { data } = result;
-      const [oligoType, targetType] = HYBRID_NAMES[data.hybrid];
+      const [oc, tc] = chemOf(data.hybrid);
       const t = data.thermo;
-      const bonds = [...data.oligo].map((b) => (b === "I" ? "·" : "|")).join("");
-      const target = [...data.target].map((b, i) => (data.oligo[i] === "I" ? `<span class="ino">${b}</span>` : b)).join("");
       const conditions =
         `${fmt(data.oligo_nm, 0)} nM oligo · ` +
         (data.salt_correction === "owczarzy"
@@ -855,10 +1099,17 @@
           : `Na⁺ equivalent ${fmt(data.sodium_equivalent * 1000, 1)} mM`) +
         (data.dmso_percent ? ` · ${fmt(data.dmso_percent, 1)} % DMSO` : "") +
         (data.self_complementary ? " · self-complementary" : "");
+      let delta = "";
+      if (data.perfect) {
+        const d = t.tm - data.perfect.tm;
+        delta = `<span class="delta ${d < 0 ? "down" : "up"}">${d < 0 ? "−" : "+"}${fmt(Math.abs(d), 1)} °C</span> vs perfect match (${fmt(data.perfect.tm, 1)} °C)`;
+      }
       let inosine = "";
-      if (data.inosines) {
+      if (data.partners.length) {
+        const facing = [...data.oligo].map((b, i) => (b === "I" ? data.target[i + 1] : null)).filter((b) => b && b !== GAP);
+        const same = facing.every((b) => b === facing[0]) ? facing[0]?.replace("U", "T") : null;
         const rows = data.partners
-          .map((p) => `<tr${p.base === data.opposite ? ' aria-selected="true"' : ""}><td class="seq">I·${targetType === "RNA" && p.base === "T" ? "U" : p.base}</td>
+          .map((p) => `<tr${p.base === same ? ' aria-selected="true"' : ""}><td class="seq">I·${tc === "rna" && p.base === "T" ? "U" : p.base}</td>
             <td class="num">${fmt(p.thermo.tm, 1)}</td><td class="num">${fmt(p.thermo.dg37, 2)}</td><td class="num">${fmt(p.thermo.dh, 1)}</td><td class="num">${fmt(p.thermo.ds, 1)}</td></tr>`)
           .join("");
         const spread = data.combination_tm
@@ -866,25 +1117,32 @@
           : data.inosines > 1 ? `<p class="muted">Too many inosines to list every combination of opposing bases.</p>` : "";
         inosine = `<div class="inosine">
           <h3>Inosine pairs</h3>
-          <p class="muted">${data.inosines} inosine${data.inosines === 1 ? "" : "s"}, each facing the base shown (${data.hybrid === "rna/rna" ? "Wright et al. 2018; only I·C pairs have RNA parameters" : "Watkins &amp; SantaLucia 2005"}).</p>
+          <p class="muted">${data.inosines} inosine${data.inosines === 1 ? "" : "s"}, each facing the base shown, the rest of the binding site unchanged (${data.hybrid === "rna/rna" ? "Wright et al. 2018; only I·C pairs have RNA parameters" : "Watkins &amp; SantaLucia 2005"}).</p>
           <div class="table-wrap"><table class="results-table partners">
             <thead><tr><th>Pair</th><th class="num">Tm (°C)</th><th class="num">ΔG₃₇ (kcal/mol)</th><th class="num">ΔH (kcal/mol)</th><th class="num">ΔS (cal/K·mol)</th></tr></thead>
             <tbody>${rows}</tbody></table></div>${spread}
         </div>`;
       }
+      const scroll = $(".dx-scroll", box)?.scrollLeft ?? 0;
       box.innerHTML = `
-        <div class="detail-head"><h2>${oligoType} oligo on ${targetType} target</h2><span class="spacer"></span>
-          <span class="muted">${data.length} nt · ${fmt(data.gc, 1)} % GC${data.rna_dna_params ? ` · ${data.rna_dna_params === "banerjee2020" ? "Banerjee 2020" : "Sugimoto 1995"} parameters` : ""}</span></div>
-        ${data.notes.map((n) => `<p class="warning">${escapeHtml(n)}</p>`).join("")}
+        <div class="detail-head"><h2 class="duplex-title">${chemTag(oc)} oligo <span class="on">on</span> ${chemTag(tc)} target</h2><span class="spacer"></span>
+          <span class="muted">${data.length} nt · ${fmt(data.gc, 1)} % GC · ${PARAM_LABELS[data.params] ?? data.params} (Biopython)</span></div>
+        ${data.notes.map((note) => `<p class="warning">${escapeHtml(note)}</p>`).join("")}
         <div class="tiles">
-          ${tile("Tm (°C)", fmt(t.tm, 1), conditions)}
-          ${tile("ΔG₃₇ (kcal/mol)", fmt(t.dg37, 2))}
+          ${tile("Tm", `${fmt(t.tm, 1)}<span class="unit">°C</span>`, delta || conditions, "hero")}
+          ${tile("ΔG₃₇ (kcal/mol)", fmt(t.dg37, 2), data.perfect ? `perfect ${fmt(data.perfect.dg37, 2)}` : "")}
           ${tile("ΔH (kcal/mol)", fmt(t.dh, 1))}
           ${tile("ΔS (cal/K·mol)", fmt(t.ds, 1), "salt-corrected")}
         </div>
-        <pre class="duplex-map">5′ ${inosineHtml(data.oligo)} 3′  ${oligoType}\n   ${bonds}\n3′ ${target} 5′  ${targetType}</pre>
+        ${data.perfect ? `<p class="muted conditions-line">${conditions}</p>` : ""}
+        ${siteHtml(data)}
         ${inosine}
         <div class="curve-wrap" data-role="curve"></div>`;
+      const view = $(".dx-scroll", box);
+      if (view) {
+        view.scrollLeft = scroll;
+        view.addEventListener("scroll", closePopover, { passive: true });
+      }
       renderCurve();
     }
 
@@ -893,27 +1151,45 @@
       if (wrap) wrap.innerHTML = curveSvg(result.data, wrap.clientWidth);
     }
 
+    function showError(message) {
+      setStatus(panel, message, "error");
+      if (!site.target) return;
+      const status = $('[data-role="status"] .msg', panel);
+      const reset = Object.assign(document.createElement("button"), {
+        type: "button", className: "btn ghost small", textContent: "Reset binding site to perfect match",
+      });
+      reset.addEventListener("click", resetSite);
+      status?.append(" ", reset);
+    }
+
     async function run(button) {
       setStatus(panel, "");
+      closePopover();
       await busy(button, async () => {
         try {
           const values = readForm(form);
           const conditions = { ...prefsConditions(), salt_correction: saltCorrection() };
           for (const [k, v] of Object.entries(values.conditions)) if (v !== null) conditions[k] = v;
+          const oligo = normalisedOligo();
+          if (site.target && site.oligo.replace(/U/g, "T") !== oligo.replace(/U/g, "T")) site = { oligo: "", target: "" };
           const body = {
             sequence: values.sequence,
             hybrid: values.hybrid,
+            target: site.target,
+            dna_params: values.dna_params,
+            rna_params: values.rna_params,
             rna_dna_params: values.rna_dna_params,
             opposite: values.opposite,
             dmso_percent: values.dmso_percent ?? 0,
             conditions,
           };
           result = { data: await api("/duplex", body) };
+          if (site.target) site = { oligo: result.data.oligo, target: result.data.target };
           box.hidden = false;
           render();
         } catch (err) {
           box.hidden = true;
-          setStatus(panel, err.message, "error");
+          showError(err.message);
         }
       });
     }
@@ -922,12 +1198,26 @@
       event.preventDefault();
       run(event.submitter);
     });
-    // Duplex type and inosine partner are quick to recalculate.
-    ["hybrid", "opposite", "rna_dna_params"].forEach((path) =>
+    // Parameter sets are quick to recalculate.
+    ["dna_params", "rna_params", "rna_dna_params"].forEach((path) =>
       field(panel, path).addEventListener("change", () => {
         if (result) run(null);
       }),
     );
+    // "Inosine pairs with" sets the base opposite every inosine, also in an edited binding site.
+    field(panel, "opposite").addEventListener("change", () => {
+      if (site.target && result) {
+        const [, tc] = chemOf(result.data.hybrid);
+        const base = field(panel, "opposite").value;
+        const t = [...site.target];
+        [...result.data.oligo].forEach((b, i) => {
+          if (b === "I" && t[i + 1] !== GAP) t[i + 1] = tc === "rna" && base === "T" ? "U" : base;
+        });
+        site = { ...site, target: t.join("") };
+        saveSite();
+      }
+      if (result) run(null);
+    });
     window.addEventListener("resize", () => {
       if (result && !panel.hidden) renderCurve();
     });

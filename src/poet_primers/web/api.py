@@ -47,7 +47,7 @@ from ..design import (
     design_qpcr,
     design_sequencing,
 )
-from ..duplex import Hybrid, RnaDnaParams, analyse_duplex
+from ..duplex import DnaParams, Hybrid, Params, RnaDnaParams, RnaParams, analyse_duplex
 from ..exons import AlignmentError, map_exons
 from ..features import CpGSettings, Region, find_cpg_islands, find_orf, highlight_regions
 from ..report import (
@@ -186,10 +186,19 @@ class DegenerateRequest:
 class DuplexRequest:
     sequence: str = ""
     hybrid: Hybrid = Hybrid.DNA_DNA
+    target: str = ""  # binding site 3'→5'; empty for the perfect complement
     opposite: str = "C"
     dmso_percent: float = 0.0
+    dna_params: DnaParams = DnaParams.SANTALUCIA_1998
+    rna_params: RnaParams = RnaParams.CHEN_2012
     rna_dna_params: RnaDnaParams = RnaDnaParams.SUGIMOTO_1995
     conditions: Conditions = field(default_factory=Conditions)
+
+    @property
+    def params(self) -> Params:
+        if self.hybrid is Hybrid.DNA_DNA:
+            return self.dna_params
+        return self.rna_params if self.hybrid is Hybrid.RNA_RNA else self.rna_dna_params
 
 
 @dataclass(frozen=True)
@@ -412,7 +421,8 @@ def duplex() -> Response:
             req.conditions,
             req.opposite,
             req.dmso_percent,
-            req.rna_dna_params,
+            req.params,
+            req.target,
         )
     except ValueError as exc:
         raise ApiError(str(exc)) from exc
