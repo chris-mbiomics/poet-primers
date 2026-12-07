@@ -215,7 +215,8 @@ def test_duplex(client: FlaskClient) -> None:
     body = {"sequence": "atgcgtacgitagcatgc", "opposite": "T", "dmso_percent": 2}
     status, data = post(client, "/duplex", body)
     assert status == 200
-    assert data["oligo"] == "ATGCGTACGITAGCATGC" and data["target"][9] == "T"
+    assert data["oligo"] == "ATGCGTACGITAGCATGC" and data["target"][10] == "T"
+    assert data["pairs"][9] == "inosine" and data["perfect"] is None
     assert [p["base"] for p in data["partners"]] == ["C", "A", "T", "G"]
     assert data["thermo"] == data["partners"][2]["thermo"]
     assert data["curve"][0]["fraction"] > 0.99 > 0.01 > data["curve"][-1]["fraction"]
@@ -229,12 +230,31 @@ def test_duplex(client: FlaskClient) -> None:
 
     status, data = post(client, "/duplex", {"sequence": "ACGUACGGA", "hybrid": "rna/dna"})
     assert status == 200 and data["oligo"] == "ACGUACGGA" and data["inosines"] == 0
-    assert data["rna_dna_params"] == "sugimoto1995" and data["notes"] == []
+    assert data["params"] == "sugimoto1995" and data["notes"] == []
 
     body = {"sequence": "ACGUACGGA", "hybrid": "rna/dna", "rna_dna_params": "banerjee2020"}
     status, data = post(client, "/duplex", body)
-    assert status == 200 and data["rna_dna_params"] == "banerjee2020"
+    assert status == 200 and data["params"] == "banerjee2020"
     assert data["notes"] == []  # default conditions are near 100 mM Na+ equivalent
+
+    body = {"sequence": "ACGUACGGA", "hybrid": "rna/rna", "rna_params": "xia1998"}
+    status, data = post(client, "/duplex", body)
+    assert status == 200 and data["params"] == "xia1998"
+
+
+def test_duplex_binding_site(client: FlaskClient) -> None:
+    # G·T mismatch at position 5 and a dangling G past the 5' end.
+    body = {"sequence": "ATGCGTACGTTAGC", "target": "GTACGTATGCAATCG-"}
+    status, data = post(client, "/duplex", body)
+    assert status == 200
+    assert data["pairs"][4] == "mismatch" and data["mismatches"] == 1
+    assert data["complement"] == "-TACGCATGCAATCG-"
+    assert data["thermo"]["tm"] < data["perfect"]["tm"]
+    assert len(data["perfect_curve"]) == len(data["curve"])
+
+    # Adjacent mismatches: the error names the target columns involved.
+    status, data = post(client, "/duplex", {"sequence": "ACGTACGT", "target": "TGCTAGCA"})
+    assert status == 400 and data["columns"] == [4, 5]
 
 
 @pytest.mark.parametrize(
@@ -246,6 +266,9 @@ def test_duplex(client: FlaskClient) -> None:
         ({"sequence": "ACGT", "hybrid": "dna/xna"}, "invalid value"),
         ({"sequence": "ACGTIA", "opposite": "N"}, "Inosine can face"),
         ({"sequence": "ACGT", "conditions": {"oligo_nm": 0}}, "concentration"),
+        ({"sequence": "ACGT", "target": "TG"}, "needs 4 bases"),
+        ({"sequence": "ACGTACGT", "target": "TGCTAGCA"}, "No SantaLucia 1998 parameters"),
+        ({"sequence": "ACGU", "dna_params": "chen2012"}, "invalid value"),
     ],
 )
 def test_duplex_errors(client: FlaskClient, body: dict[str, object], message: str) -> None:
