@@ -3,7 +3,7 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-07
 
 ### Changed
 
@@ -26,6 +26,11 @@ All notable changes to POET are listed here. Versions follow
   are drawn. API: `target`, `dna_params` and `rna_params` request fields;
   `pairs`, `mismatches`, `complement`, `perfect`, `perfect_curve` and
   `params` in the response (replacing `rna_dna_params`).
+- Duplex Tm: a binding site the parameters don't cover no longer clears the
+  results. The site stays editable with a warning, the bases involved are
+  outlined, the last valid results are shown greyed out, and the change can
+  be undone or the outlined bases set back to the perfect match. The API
+  error lists the offending target positions as `columns`.
 
 ## [2.1.1] - 2026-12-02
 
@@ -95,6 +100,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.2.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.2...v2.0.3
