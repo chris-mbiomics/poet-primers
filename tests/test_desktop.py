@@ -5,19 +5,21 @@ from __future__ import annotations
 import sys
 import types
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from poet_primers import cli, desktop
+from poet_primers.refdb import Registry
 
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     seen: list[int] = []
 
-    def fake_run_window(port: int) -> int:
+    def fake_run_window(port: int, reference_dbs: Sequence[str] = ()) -> int:
         seen.append(port)
         return 0
 
@@ -76,6 +78,29 @@ def test_save_file_cancelled() -> None:
     api = desktop._Api(types.SimpleNamespace(SAVE_DIALOG="save"))
     api._window = FakeWindow(None)
     assert not api.save_file("x.txt", "x")
+
+
+class FakeOpenWindow:
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        self.kinds: list[Any] = []
+
+    def create_file_dialog(self, kind: Any, **kwargs: Any) -> Any:
+        self.kinds.append(kind)
+        return self.result
+
+
+def test_open_database_registers_path(tmp_path: Path) -> None:
+    fasta = tmp_path / "ref.fasta"
+    fasta.write_text(">a\nACGT\n")
+    registry = Registry(config=tmp_path / "none.ini", environ="")
+    api = desktop._Api(types.SimpleNamespace(OPEN_DIALOG="open"), registry)
+    api._window = FakeOpenWindow((str(fasta),))
+    assert api.open_database() == {"name": "ref.fasta", "path": str(fasta.resolve())}
+    assert api._window.kinds == ["open"]
+    assert [d.name for d in registry.databases()] == ["ref.fasta"]
+    api._window = FakeOpenWindow(None)
+    assert api.open_database() is None
 
 
 def test_run_window_lifecycle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

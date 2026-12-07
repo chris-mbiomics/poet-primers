@@ -1,5 +1,5 @@
 """Command-line entry point: ``poet-primers serve`` (browser or desktop window), quick primer
-analysis and AutoDimer. Without a command, POET opens in its desktop window."""
+analysis, AutoDimer and OligoN-Design. Without a command, POET opens in its desktop window."""
 
 from __future__ import annotations
 
@@ -52,6 +52,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="run as a standalone app in its own desktop window instead of a browser "
         "(needs poet-primers[desktop])",
     )
+    serve.add_argument(
+        "--reference-db",
+        action="append",
+        default=[],
+        metavar="NAME=PATH",
+        help="FASTA file offered as a reference database in the OligoN-Design tab "
+        "(repeatable; also read from databases.ini, see the README)",
+    )
 
     tm = commands.add_parser("analyse", help="print Tm and primer-dimers for one or two primers")
     tm.add_argument("forward")
@@ -90,6 +98,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="temperature for dG in C (default: %(default)s)",
     )
 
+    _add_oligon_parser(commands)
+
     args = parser.parse_args(arguments)
     if args.command == "serve":
         if args.window:
@@ -99,18 +109,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 serve.error("--window always serves on 127.0.0.1; drop --host")
             from .desktop import run_window
 
-            return run_window(WINDOW_PORT if args.port is None else args.port)
+            return run_window(WINDOW_PORT if args.port is None else args.port, args.reference_db)
         port = SERVE_PORT if args.port is None else args.port
-        return _serve(args.host, port, args.open, args.debug)
+        return _serve(args.host, port, args.open, args.debug, args.reference_db)
     if args.command == "autodimer":
         return _autodimer(args)
+    if args.command == "oligon":
+        from .oligon_cli import run
+
+        return run(args)
     return _analyse(args.forward, args.reverse)
 
 
-def _serve(host: str, port: int, open_browser: bool, debug: bool) -> int:
+def _serve(
+    host: str, port: int, open_browser: bool, debug: bool, reference_dbs: Sequence[str] = ()
+) -> int:
+    from .refdb import Registry
     from .web import create_app
 
-    app = create_app()
+    app = create_app({"REFERENCE_DBS": Registry(reference_dbs)})
     url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}/"
     print(f"POET {__version__} running at {url} (press Ctrl+C to stop)")
     if open_browser:
@@ -125,6 +142,79 @@ def _serve(host: str, port: int, open_browser: bool, debug: bool) -> int:
     else:
         serve(app, host=host, port=port)
     return 0
+
+
+def _add_oligon_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    og = commands.add_parser(
+        "oligon",
+        help="design group-specific probes/primers from target and excluding FASTA (OligoN-Design)",
+        description="OligoN-Design pipeline (findOligo, testOligo, alignOligo/rateAccess, "
+        "filterLog, testThorough, selectLog). Writes PREFIX_log.tsv, PREFIX_candidates.fasta "
+        "and PREFIX_best.tsv.",
+    )
+    source = og.add_argument_group("input (either -t/-e or --database/--pattern)")
+    source.add_argument("-t", "--target", help="FASTA file of the target group")
+    source.add_argument("-e", "--excluding", help="FASTA file of sequences to exclude")
+    source.add_argument("--database", help="name of a configured reference database")
+    source.add_argument(
+        "--pattern", nargs="+", default=[], help="header pattern(s) selecting the target group"
+    )
+    source.add_argument(
+        "--excluding-pattern",
+        nargs="+",
+        default=[],
+        help="header pattern(s) selecting the excluding set (default: all other sequences)",
+    )
+    source.add_argument(
+        "--reference-db", action="append", default=[], metavar="NAME=PATH",
+        help="add a reference database for --database",
+    )  # fmt: skip
+    og.add_argument("-o", "--output", default="oligoN", help="output prefix (default: %(default)s)")
+    og.add_argument("-l", "--lengths", default="18 20", help="oligo lengths (default: '18 20')")
+    og.add_argument(
+        "-m", "--minimum", default="0.8",
+        help="minimum presence in the target: fraction, or a whole number of sequences "
+        "(default: %(default)s)",
+    )  # fmt: skip
+    og.add_argument(
+        "-s", "--specificity", default="0.01",
+        help="maximum presence in the excluding set: fraction, or a whole number of sequences "
+        "(default: %(default)s)",
+    )  # fmt: skip
+    og.add_argument(
+        "-c", "--gc", nargs="+", type=float, default=None, metavar="GC",
+        help="minimum (and maximum) GC content, 0-1",
+    )  # fmt: skip
+    og.add_argument(
+        "-n", "--best", type=int, default=4, help="number of best oligos (default: %(default)s)"
+    )
+    og.add_argument(
+        "-g", "--gene", default="18S", choices=("18S", "16S", "18s", "16s"),
+        help="accessibility map (default: %(default)s)",
+    )  # fmt: skip
+    og.add_argument(
+        "-f", "--fast", action="store_true",
+        help="count substitution mismatches in findOligo instead of testing indels",
+    )  # fmt: skip
+    og.add_argument("-a", "--no-access", action="store_true", help="skip the accessibility step")
+    og.add_argument(
+        "--thorough", action="store_true",
+        help="run testThorough on the best filtered candidates and rank with its columns",
+    )  # fmt: skip
+    og.add_argument("--max-thorough", type=int, default=20, help="candidates for --thorough")
+    og.add_argument(
+        "--filter", nargs="+", default=[], metavar="KEY=VALUE",
+        help="filterLog thresholds, e.g. class=IV gc_min=0.4 gc_max=0.6 min_target=0.85",
+    )  # fmt: skip
+    og.add_argument("--workers", type=int, default=0, help="processes (default: CPUs, max 8)")
+    og.add_argument(
+        "--no-mafft", action="store_true",
+        help="place oligos without MAFFT (approximate accessibility)",
+    )  # fmt: skip
+    og.add_argument(
+        "--self-test", action="store_true",
+        help="run a small built-in example through MAFFT and exit (checks the installation)",
+    )  # fmt: skip
 
 
 def _analyse(forward: str, reverse: str | None) -> int:

@@ -87,7 +87,7 @@
     <span class="logo" aria-hidden="true"></span>
     <div>
       <h1>POET</h1>
-      <p>Primer &amp; Oligo Evaluation Toolkit: primer design for PCR, bisulphite PCR, real-time PCR and sequencing</p>
+      <p>Primer &amp; Oligo Evaluation Toolkit: primer design for PCR, bisulphite PCR, real-time PCR and sequencing, and group-specific probes</p>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Design mode">
@@ -98,6 +98,7 @@
     <button role="tab" data-tab="analyse" aria-selected="false">Primer analysis</button>
     <button role="tab" data-tab="duplex" aria-selected="false">Duplex Tm</button>
     <button role="tab" data-tab="universal" aria-selected="false">DegePrime</button>
+    <button role="tab" data-tab="oligon" aria-selected="false">OligoN-Design</button>
     <button role="tab" data-tab="degenerate" aria-selected="false">Degenerate analysis</button>
     <button role="tab" data-tab="autodimer" aria-selected="false">AutoDimer</button>
     <button role="tab" data-tab="prefs" aria-selected="false">Preferences</button>
@@ -425,6 +426,210 @@
     </section>
   </section>
 
+  <!-- Group-specific probes and primers (OligoN-Design) -->
+  <section class="panel" id="tab-oligon" data-mode="oligon" role="tabpanel" hidden>
+    <form class="inputs" novalidate>
+      <fieldset class="card">
+        <legend>Sequences</legend>
+        <p class="help">Finds oligos present in most sequences of a <strong>target</strong> group and in almost none of the <strong>excluding</strong> set, for FISH probes or group-specific PCR primers. Sequences need not be aligned. After OligoN-Design by Sandin et al. (2026).</p>
+        <div class="seg" role="radiogroup" aria-label="Input">
+          <label><input type="radio" name="oligon-source" value="database" checked><span>Reference database</span></label>
+          <label><input type="radio" name="oligon-source" value="fasta"><span>Two FASTA sets</span></label>
+        </div>
+        <div data-role="source-database">
+          <div class="row">
+            <label class="field grow">
+              <span>Database</span>
+              <select data-path="source.database" data-role="database"></select>
+            </label>
+            <button type="button" class="btn ghost small align-end" data-action="open-database" hidden title="Choose a FASTA file on this computer; it is read from disk, not uploaded">Open database…</button>
+          </div>
+          <p class="help" data-role="database-help"></p>
+          <div class="grid two">
+            <label class="field" title="Sequences whose FASTA header contains any of these (comma-separated). Add ; around a name for an exact rank, e.g. ;Collinsella;">
+              <span>Target group (header contains)</span>
+              <input type="text" data-path="source.patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="e.g. Bifidobacterium">
+            </label>
+            <label class="field" title="Leave empty to exclude every other sequence of the database">
+              <span>Excluding set (header contains)</span>
+              <input type="text" data-path="source.excluding_patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="all other sequences">
+            </label>
+          </div>
+          <datalist id="oligon-taxa"></datalist>
+          <p class="help" data-role="selection-count"></p>
+        </div>
+        <div data-role="source-fasta" hidden>
+          <div class="grid two">
+            {% for path, label in [("source.target", "Target group (FASTA)"), ("source.excluding", "Excluding set (FASTA)")] %}
+            <div class="seq-box">
+              <div class="seq-head">
+                <span class="label">{{ label }}</span>
+                <span class="seq-len" data-count-for="{{ path }}">0 sequences</span>
+              </div>
+              <textarea data-path="{{ path }}" rows="6" spellcheck="false" autocomplete="off" aria-label="{{ label }}" wrap="off"
+                placeholder="&gt;seq1 Bacteria;Actinobacteriota;…&#10;AGAGTTTGATCCTGGCTCAG…"></textarea>
+              <div class="toolbar">
+                <label class="btn ghost small file-btn">Open file…<input type="file" accept=".fa,.fasta,.fas,.fna,.txt" data-load-into="{{ path }}" hidden></label>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Candidate search</legend>
+        <p class="help">Every k-mer of the target sequences is a candidate. It must occur in at least the given fraction of target sequences and at most the given fraction of excluding sequences (tick the boxes to give numbers of sequences instead).</p>
+        <div class="grid">
+          <label class="field" title="Lengths to search, e.g. '18 20' or '18-22'; a decreasing range such as '22-18' drops oligos nested in longer ones">
+            <span>Lengths (nt)</span>
+            <input type="text" data-path="settings.find.lengths" spellcheck="false" autocomplete="off">
+          </label>
+          {{ num("settings.find.min_target", "Min. in target", "any", 0) }}
+          {{ num("settings.find.max_excluding", "Max. in excluding", "any", 0) }}
+          {{ num("settings.find.gc_min", "GC min (0–1)", "any", 0, placeholder="none") }}
+          {{ num("settings.find.gc_max", "GC max (0–1)", "any", 0, placeholder="none") }}
+        </div>
+        <div class="row wrap">
+          {{ check("settings.find.min_target_absolute", "Min. as number of sequences") }}
+          {{ check("settings.find.max_excluding_absolute", "Max. as number of sequences") }}
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Specificity and accessibility</legend>
+        <p class="help">Excluding sequences that still match with 1 or 2 differences (substitutions, insertions or deletions), and how accessible the binding site is to FISH probes on the <em>E. coli</em> 16S or <em>S. cerevisiae</em> 18S rRNA map (Behrens et al. 2003).</p>
+        <div class="grid">
+          <label class="field" title="Numbers of edits (substitutions, insertions, deletions) to test, e.g. '1 2'; 0 skips the test (OligoN-Design's testOligo)">
+            <span>Edits tested</span>
+            <input type="text" data-path="settings.test.mismatches" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="field" title="Substitution-only mismatch counts from the candidate search (findOligo -n); faster, e.g. '1 2'; 0 for none">
+            <span>Substitutions counted</span>
+            <input type="text" data-path="settings.find.mismatches" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Accessibility map</span>
+            <select data-path="settings.access.gene">
+              <option value="16S">16S rRNA (E. coli)</option>
+              <option value="18S">18S rRNA (S. cerevisiae)</option>
+              <option value="">none</option>
+            </select>
+          </label>
+        </div>
+        <p class="help" data-role="mafft-status"></p>
+        <details class="advanced">
+          <summary>Flank and centre counts</summary>
+          <p class="help">Also count substitution hits whose mismatches all fall within this many terminal or central bases (a value below 1 is a fraction of the length).</p>
+          <div class="grid two">
+            {{ num("settings.find.flank", "Flank (nt)", "any", 0) }}
+            {{ num("settings.find.centre", "Centre (nt)", "any", 0) }}
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Filter and thorough test</legend>
+        <p class="help">Optionally keep only candidates meeting these thresholds (OligoN-Design's filterLog), then test the best ones thoroughly: self-dimers, hairpins, runs of one base and wildcard matches in the excluding set (testThorough).</p>
+        <div class="grid">
+          <label class="field">
+            <span>Weakest class kept</span>
+            <select data-path="settings.filter.min_class">
+              <option value="">any</option>
+              <option value="I">I (brightest)</option><option value="II">II</option><option value="III">III</option>
+              <option value="IV">IV</option><option value="V">V</option><option value="VI">VI</option>
+            </select>
+          </label>
+          {{ num("settings.filter.min_brightness", "Min. brightness", "any", 0, placeholder="none") }}
+          {{ num("settings.filter.min_target", "Min. in target", "any", 0, placeholder="none") }}
+          {{ num("settings.filter.gc_min", "GC min", "any", 0, placeholder="none") }}
+          {{ num("settings.filter.gc_max", "GC max", "any", 0, placeholder="none") }}
+          <label class="field" title="Keep oligos touching any of these map regions, e.g. V2 V4">
+            <span>Regions</span>
+            <input type="text" data-path="settings.filter.regions" data-type="list" spellcheck="false" autocomplete="off" placeholder="any, e.g. V2, V4">
+          </label>
+        </div>
+        <details class="advanced">
+          <summary>More filters</summary>
+          <div class="grid">
+            {{ num("settings.filter.max_excluding", "Max. in excluding", "any", 0, placeholder="none") }}
+            {{ num("settings.filter.max_mismatch1", "Max. 1-edit hits", "any", 0, placeholder="none") }}
+            {{ num("settings.filter.max_mismatch2", "Max. 2-edit hits", "any", 0, placeholder="none") }}
+            {{ num("settings.filter.tm_min", "Tm min (°C)", "any", placeholder="none", hint="OligoN-Design's GC-based Tm") }}
+            {{ num("settings.filter.tm_max", "Tm max (°C)", "any", placeholder="none", hint="OligoN-Design's GC-based Tm") }}
+            {{ num("settings.filter.max_self_dimer", "Max. self-dimers", "1", 0, placeholder="none") }}
+            {{ num("settings.filter.max_hairpin", "Max. hairpins", "1", 0, placeholder="none") }}
+          </div>
+          {{ check("settings.filter.absolute", "Target, excluding and edit-hit limits are numbers of sequences") }}
+        </details>
+        <div class="row wrap">
+          {{ check("settings.thorough", "Thorough test of the best candidates") }}
+        </div>
+        <details class="advanced">
+          <summary>Thorough test settings</summary>
+          <div class="grid">
+            {{ num("settings.max_thorough", "Candidates tested", "1", 1, hint="The best candidates (after filtering) that get the thorough test") }}
+            {{ num("settings.thorough_settings.self_dimer", "Self-dimer min. bp", "1", 0, hint="0 skips the self-dimer count") }}
+            {{ num("settings.thorough_settings.hairpin", "Hairpin min. bp", "1", 0, hint="0 skips the hairpin count") }}
+            <label class="field" title="Wildcard positions to allow, e.g. '1 2'">
+              <span>Wildcards</span>
+              <input type="text" data-path="settings.thorough_settings.mismatches" spellcheck="false" autocomplete="off">
+            </label>
+            {{ num("settings.thorough_settings.flank", "Flank (nt)", "any", 0) }}
+            {{ num("settings.thorough_settings.centre", "Centre (nt)", "any", 0) }}
+          </div>
+          <div class="row wrap">
+            {{ check("settings.thorough_settings.indels", "Allow indels at inner wildcards") }}
+            {{ check("settings.thorough_settings.consecutives", "Longest run of one base") }}
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Ranking</legend>
+        <p class="help">Each chosen column is ranked, the ranks are averaged and the best candidates are listed first (OligoN-Design's selectLog). Leave the columns empty for the pipeline's choice.</p>
+        <div class="grid">
+          {{ num("settings.rank.number", "Best oligos", "1", 1) }}
+          <label class="field grow" title="Space-separated column names, e.g. hitsT hitsE mismatch1_indel average_brightness">
+            <span>Columns</span>
+            <input type="text" data-path="settings.rank.columns" spellcheck="false" autocomplete="off" placeholder="automatic">
+          </label>
+          <label class="field" title="ascending/descending (a/d) per column; empty for the defaults">
+            <span>Orders</span>
+            <input type="text" data-path="settings.rank.orders" spellcheck="false" autocomplete="off" placeholder="defaults">
+          </label>
+          <label class="field" title="A weight per column for a weighted mean; empty for equal weights">
+            <span>Weights</span>
+            <input type="text" data-path="settings.rank.weights" spellcheck="false" autocomplete="off" placeholder="equal">
+          </label>
+        </div>
+      </fieldset>
+      <div class="row">
+        <button type="submit" class="btn primary">Find specific oligos</button>
+        <button type="button" class="btn ghost small" data-action="oligon-defaults">Restore defaults</button>
+      </div>
+    </form>
+    <section class="results" aria-live="polite">
+      <div class="status" data-role="status"></div>
+      <div data-role="summary" hidden></div>
+      <div class="coverage-wrap" data-role="plot-wrap" hidden><svg class="access-plot" data-role="plot" role="img" aria-label="Candidates on the accessibility map"></svg></div>
+      <div class="table-actions" data-role="table-actions" hidden>
+        <span data-role="count"></span>
+        <span class="spacer"></span>
+        <label class="field inline">
+          <span>Show</span>
+          <select data-role="show">
+            <option value="ranked">ranked</option>
+            <option value="best">best</option>
+            <option value="all">all candidates</option>
+          </select>
+        </label>
+        <button type="button" class="btn ghost small" data-action="export-log">Log (TSV)</button>
+        <button type="button" class="btn ghost small" data-action="export-best">Best (TSV)</button>
+        <button type="button" class="btn ghost small" data-action="export-fasta">Oligos (FASTA)</button>
+        <button type="button" class="btn ghost small" data-action="export-probes">Probes (FASTA)</button>
+      </div>
+      <div class="table-wrap" data-role="table-wrap" hidden><table class="results-table oligon" data-role="table"></table></div>
+      <div class="details oligon" data-role="details" hidden></div>
+    </section>
+  </section>
+
   <!-- AutoDimer -->
   <section class="panel" id="tab-autodimer" data-mode="autodimer" role="tabpanel" hidden>
     <form class="inputs" novalidate>
@@ -536,8 +741,9 @@
   · Python port of <a href="https://doi.org/10.1093/bioinformatics/bth254" target="_blank" rel="noopener noreferrer" title="Marshall OJ (2004) PerlPrimer: cross-platform, graphical primer design for standard, bisulphite and real-time PCR. Bioinformatics 20:2471–2472">PerlPrimer 1.1.21 by Owen Marshall</a>
   · <a href="https://doi.org/10.2144/04372ST03" target="_blank" rel="noopener noreferrer" title="Vallone PM, Butler JM (2004) AutoDimer: a screening tool for primer-dimer and hairpin structures. BioTechniques 37:226–231">AutoDimer after Vallone &amp; Butler (NIST)</a>
   · <a href="https://doi.org/10.1128/AEM.01403-14" target="_blank" rel="noopener noreferrer" title="Hugerth LW et al. (2014) DegePrime, a program for degenerate primer design for broad-taxonomic-range PCR in microbial ecology studies. Appl Environ Microbiol 80:5116–5123">DegePrime by Hugerth et al.</a>
+  · <a href="https://doi.org/10.1111/1755-0998.70140" target="_blank" rel="noopener noreferrer" title="Sandin MM et al. (2026) OligoN-design: A simple and versatile tool to design specific probes and primers from large heterogeneous datasets. Mol Ecol Resour 26:e70140">OligoN-Design by Sandin et al.</a>
   · <a href="https://doi.org/10.1093/nar/gkac975" target="_blank" rel="noopener noreferrer" title="Roberts RJ et al. (2023) REBASE: a database for DNA restriction and modification: enzymes, genes and genomes. Nucleic Acids Res 51:D629–D630">Restriction enzyme data from REBASE</a>
-  · <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GNU GPL v2 or later</a>
+  · <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer">GNU GPL v3 or later</a>
 </footer>
 
 <dialog id="ensembl-dialog" aria-labelledby="ensembl-title">

@@ -130,6 +130,7 @@
       if (nums.some((n) => !Number.isInteger(n))) throw new Error("Exon boundaries must be whole numbers");
       return nums;
     }
+    if (el.dataset.type === "list") return el.value.split(/[,\n]/).map((v) => v.trim()).filter(Boolean);
     if (el.type === "number") return el.value === "" ? null : Number(el.value);
     return el.value;
   }
@@ -1470,6 +1471,476 @@
     $('.tabs [data-tab="universal"]').addEventListener("click", () => result && requestAnimationFrame(renderPlot));
   }
 
+  // ------------------------------------------------------ OligoN-Design tab
+
+  const OLIGON_KEY = "poet.oligon.v1";
+  const OLIGON_SAVE_LIMIT = 200000; // characters of pasted FASTA kept in localStorage
+  const OLIGON_COLUMNS = [
+    // label, key, kind, title
+    ["Rank", "rank", "num", "Rank by the mean rank of the ranking columns (selectLog)"],
+    ["ID", "identifier", "text", "OligoN-Design's identifier"],
+    ["Oligo (5′→3′)", "sequence", "seq", "Oligo as it occurs in the target (sense) sequences; use as forward primer"],
+    ["Probe (5′→3′)", "revCom", "seq", "Reverse complement: FISH probe on the rRNA, or reverse primer"],
+    ["Len.", "length", "num", ""],
+    ["GC", "GC", "pct", "GC content"],
+    ["Tm", "Tm", "fixed1", "OligoN-Design's Tm (GC formula, °C)"],
+    ["Tm NN", "Tm_NN", "fixed1", "Nearest-neighbour Tm with the conditions from Preferences (°C)"],
+    ["F35t", "F35t", "fixed1", "Formamide (%) for hybridisation at 35 °C, from OligoN-Design's Tm"],
+    ["Target", "hitsT_prop", "pct", "Fraction of target sequences containing the oligo (occurrences)"],
+    ["Excl.", "hitsE", "num", "Exact occurrences in the excluding set"],
+    ["1 sub.", "mismatch1", "num", "Excluding occurrences with 1 substitution"],
+    ["2 sub.", "mismatch2", "num", "Excluding occurrences with 2 substitutions"],
+    ["≤1 edit", "mismatch1_indel", "num", "Excluding sequences matched with at most 1 substitution, insertion or deletion"],
+    ["≤2 edits", "mismatch2_indel", "num", "Excluding sequences matched with at most 2 edits"],
+    ["Region", "region", "text", "Variable/conserved region(s) on the accessibility map"],
+    ["Map pos.", "@template", "num", "Start position on the E. coli / S. cerevisiae template"],
+    ["Brightness", "average_brightness", "fixed2", "Mean relative brightness on the accessibility map (0–1)"],
+    ["Class", "class", "cls", "Accessibility class, I (brightest) to VI"],
+    ["Dimers", "self-dimer_count", "num", "Self-dimer configurations (testThorough)"],
+    ["Hairpins", "hairpin_count", "num", "Hairpin stems (testThorough)"],
+    ["Run", "max_consecutive", "num", "Longest run of one base"],
+    ["1 wild.", "mismatch1_thorough", "num", "Excluding sequences matched with 1 wildcard position (testThorough)"],
+    ["2 wild.", "mismatch2_thorough", "num", "Excluding sequences matched with 2 wildcard positions (testThorough)"],
+  ];
+  const OLIGON_ROW_LIMIT = 1000;
+
+  function fastaCount(text) {
+    let n = 0;
+    for (const line of text.split(/\r?\n/)) if (line.startsWith(">")) n++;
+    return n;
+  }
+
+  function initOligon() {
+    const panel = $("#tab-oligon");
+    const form = $("form", panel);
+    const dbSelect = $('[data-role="database"]', panel);
+    const dbHelp = $('[data-role="database-help"]', panel);
+    const selection = $('[data-role="selection-count"]', panel);
+    const taxaList = $("#oligon-taxa");
+    const mafftStatus = $('[data-role="mafft-status"]', panel);
+    const summary = $('[data-role="summary"]', panel);
+    const plotWrap = $('[data-role="plot-wrap"]', panel);
+    const plot = $('[data-role="plot"]', panel);
+    const actions = $('[data-role="table-actions"]', panel);
+    const showSelect = $('[data-role="show"]', panel);
+    const tableWrap = $('[data-role="table-wrap"]', panel);
+    const table = $('[data-role="table"]', panel);
+    const box = $('[data-role="details"]', panel);
+    const openDb = $('[data-action="open-database"]', panel);
+    const maps = {};
+    let result = null; // { data, columns, rows, sort, selected, map, gene, name }
+    let databases = [];
+
+    const sourceKind = () => $('input[name="oligon-source"]:checked', panel).value;
+    const setSourceKind = (kind) => {
+      $(`input[name="oligon-source"][value="${kind}"]`, panel).checked = true;
+      $('[data-role="source-database"]', panel).hidden = kind !== "database";
+      $('[data-role="source-fasta"]', panel).hidden = kind !== "fasta";
+    };
+    const defaults = () => ({
+      source: { database: "", patterns: [], excluding_patterns: [], target: "", excluding: "" },
+      settings: clone(state.defaults.oligon),
+    });
+    const save = () => {
+      const values = readForm(form);
+      for (const k of ["target", "excluding"]) if (values.source[k].length > OLIGON_SAVE_LIMIT) values.source[k] = "";
+      values.kind = sourceKind();
+      storageSet(OLIGON_KEY, values);
+    };
+    const updateCounts = () => {
+      for (const path of ["source.target", "source.excluding"]) {
+        const n = fastaCount(field(panel, path).value);
+        $(`[data-count-for="${path}"]`, panel).textContent = `${n.toLocaleString()} sequence${n === 1 ? "" : "s"}`;
+      }
+    };
+
+    // Defaults: 16S map (the tab is mostly used with 16S databases); otherwise oligoNdesign's.
+    const initial = defaults();
+    initial.settings.access.gene = "16S";
+    fillForm(form, initial);
+    const saved = storageGet(OLIGON_KEY);
+    if (saved && typeof saved === "object") fillForm(form, saved);
+    setSourceKind(saved?.kind === "fasta" ? "fasta" : "database");
+    updateCounts();
+    form.addEventListener("input", save);
+    form.addEventListener("change", save);
+    $$('input[name="oligon-source"]', panel).forEach((r) => r.addEventListener("change", () => (setSourceKind(r.value), save())));
+    $$("textarea", panel).forEach((ta) => ta.addEventListener("input", updateCounts));
+    $('[data-action="oligon-defaults"]', panel).addEventListener("click", () => {
+      const { settings } = defaults();
+      settings.access.gene = field(panel, "settings.access.gene").value;
+      fillForm(form, { settings });
+      save();
+    });
+
+    async function loadDatabases(select) {
+      try {
+        const info = await api("/oligon/databases");
+        databases = info.databases;
+        const current = select ?? dbSelect.value ?? saved?.source?.database;
+        dbSelect.innerHTML = databases.length
+          ? databases.map((d) => `<option value="${escapeHtml(d.name)}" title="${escapeHtml(d.path)}">${escapeHtml(d.name)}</option>`).join("")
+          : '<option value="">(no databases configured)</option>';
+        const wanted = current || saved?.source?.database;
+        if (wanted && databases.some((d) => d.name === wanted)) dbSelect.value = wanted;
+        dbHelp.innerHTML = databases.length
+          ? `FASTA files on this computer, read directly from disk. Add more in <code>${escapeHtml(info.config)}</code>.`
+          : `No reference databases yet. List FASTA files in <code>${escapeHtml(info.config)}</code> as <code>[databases]</code> lines <code>Name = /path/file.fasta</code>, or use “Two FASTA sets”.`;
+        mafftStatus.textContent = info.mafft.available
+          ? `Accessibility is placed with MAFFT ${info.mafft.version} (${info.mafft.source}), as in OligoN-Design.`
+          : "MAFFT was not found: accessibility uses an approximate placement on the template.";
+        refreshTaxa();
+      } catch (err) {
+        dbHelp.textContent = err.message;
+      }
+    }
+
+    let taxaTimer, taxaFor = null;
+    async function refreshTaxa() {
+      const database = dbSelect.value;
+      if (!database) {
+        selection.textContent = "";
+        return;
+      }
+      const source = readForm(form).source;
+      try {
+        const data = await api("/oligon/taxa", {
+          source: { database, patterns: source.patterns, excluding_patterns: source.excluding_patterns },
+        });
+        if (taxaFor !== database) {
+          taxaFor = database;
+          const names = [...new Set(data.taxa.map((t) => t.name))];
+          taxaList.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">`).join("");
+        }
+        selection.textContent = source.patterns.length
+          ? `${data.target.toLocaleString()} target and ${data.excluding.toLocaleString()} excluding sequences of ${data.sequences.toLocaleString()}`
+          : `${data.sequences.toLocaleString()} sequences; enter a taxon or other header text to select the target group`;
+        selection.classList.toggle("warn", source.patterns.length > 0 && data.target === 0);
+      } catch (err) {
+        selection.textContent = err.message;
+      }
+    }
+    dbSelect.addEventListener("change", () => ((taxaFor = null), refreshTaxa()));
+    for (const path of ["source.patterns", "source.excluding_patterns"]) {
+      field(panel, path).addEventListener("input", () => {
+        clearTimeout(taxaTimer);
+        taxaTimer = setTimeout(refreshTaxa, 300);
+      });
+    }
+    if (window.pywebview || "pywebview" in window) openDb.hidden = false;
+    window.addEventListener("pywebviewready", () => (openDb.hidden = !window.pywebview?.api?.open_database));
+    openDb.addEventListener("click", async () => {
+      if (!window.pywebview?.api?.open_database) return;
+      const chosen = await window.pywebview.api.open_database();
+      if (chosen) {
+        await loadDatabases(chosen.name);
+        save();
+      }
+    });
+    loadDatabases();
+
+    // --------------------------------------------------------------- run
+
+    const prune = (obj) =>
+      Object.fromEntries(
+        Object.entries(obj)
+          .filter(([, v]) => v !== null && v !== "")
+          .map(([k, v]) => [k, v && typeof v === "object" && !Array.isArray(v) ? prune(v) : v]),
+      );
+    function request() {
+      const values = readForm(form);
+      const settings = prune(values.settings);
+      settings.access = { gene: values.settings.access.gene }; // "" = no accessibility
+      if (values.settings.rank) settings.rank = { ...settings.rank, columns: values.settings.rank.columns, orders: values.settings.rank.orders, weights: values.settings.rank.weights };
+      const source =
+        sourceKind() === "database"
+          ? { database: values.source.database, patterns: values.source.patterns, excluding_patterns: values.source.excluding_patterns }
+          : { target: values.source.target, excluding: values.source.excluding };
+      return { source, settings, conditions: state.prefs.conditions };
+    }
+
+    const tile = (label, value, note = "") =>
+      `<div class="tile"><span class="label">${label}</span><span class="value">${value}</span>${note ? `<span class="note">${note}</span>` : ""}</div>`;
+
+    function renderSummary() {
+      const { data } = result;
+      const ranked = data.candidates.filter((c) => c.rank != null).length;
+      const time = data.timings.reduce((s, [, t]) => s + t, 0);
+      const access = data.access_method === "mafft" ? "MAFFT" : data.access_method === "approximate" ? "approximate" : "—";
+      summary.innerHTML = `${data.warnings.map((w) => `<p class="msg warn">${escapeHtml(w)}</p>`).join("")}
+        <div class="tiles">
+        ${tile("Target", data.target_sequences.toLocaleString(), "sequences")}
+        ${tile("Excluding", data.excluding_sequences.toLocaleString(), "sequences")}
+        ${tile("Candidates", data.candidates.length.toLocaleString(), ranked !== data.candidates.length ? `${ranked.toLocaleString()} ranked` : "all ranked")}
+        ${tile("Accessibility", access, data.mafft ? escapeHtml(data.mafft) : "")}
+        ${tile("Time", `${time.toFixed(1)} s`, data.timings.map(([k, t]) => `${k} ${t.toFixed(1)} s`).join(" · "))}
+      </div>`;
+      summary.hidden = false;
+    }
+
+    const value = (c, key) => {
+      if (key === "rank") return c.rank;
+      if (key === "identifier") return c.identifier;
+      if (key === "sequence") return c.sequence;
+      if (key === "@template") return result.template ? c.values[result.template] : null;
+      return c.values[key];
+    };
+    const cell = (c, key, kind) => {
+      const v = value(c, key);
+      if (v === null || v === undefined) return '<span class="muted">—</span>';
+      if (kind === "pct") return `${(v * 100).toFixed(1)}%`;
+      if (kind === "fixed1") return fmt(v, 1);
+      if (kind === "fixed2") return fmt(v, 2);
+      if (kind === "cls") return `<span class="class-chip cls-${escapeHtml(v)}">${escapeHtml(v)}</span>`;
+      if (kind === "num" && typeof v === "number") return v.toLocaleString();
+      return escapeHtml(v);
+    };
+
+    function visibleRows() {
+      const show = showSelect.value;
+      const best = new Set(result.data.best);
+      if (show === "best") return result.rows.filter((c) => best.has(c.identifier));
+      if (show === "ranked") return result.rows.filter((c) => c.rank != null);
+      return result.rows;
+    }
+
+    function renderTable() {
+      const { data } = result;
+      const rows = visibleRows();
+      const shown = rows.slice(0, OLIGON_ROW_LIMIT);
+      const best = new Set(data.best);
+      actions.hidden = tableWrap.hidden = false;
+      $('[data-role="count"]', panel).textContent =
+        `${rows.length.toLocaleString()} candidate${rows.length === 1 ? "" : "s"}` +
+        (shown.length < rows.length ? ` · first ${shown.length.toLocaleString()} shown` : "") +
+        ` · best ${data.best.length}`;
+      const sort = result.sort;
+      table.innerHTML =
+        `<thead><tr>${result.columns
+          .map(([label, key, kind, title], i) => {
+            const s = sort && sort.col === i ? (sort.dir > 0 ? "ascending" : "descending") : "none";
+            const head = key === "@template" ? (result.gene === "18S" ? "S. cer. pos." : "E. coli pos.") : label;
+            return `<th scope="col" data-col="${i}" aria-sort="${s}" class="${kind === "seq" || kind === "text" ? "text" : "num"}" title="${escapeHtml(title)}">${escapeHtml(head)}</th>`;
+          })
+          .join("")}</tr></thead>` +
+        `<tbody>${shown
+          .map(
+            (c) => `<tr data-id="${escapeHtml(c.identifier)}" aria-selected="${c === result.selected}" class="${best.has(c.identifier) ? "best" : ""}${c.passed_filter ? "" : " out"}">${result.columns
+              .map(([, key, kind]) => `<td class="${kind === "seq" ? "seq" : kind === "text" ? "text" : kind === "cls" ? "cls" : "num"}" ${kind === "seq" ? COPY_ATTRS : ""}>${cell(c, key, kind)}</td>`)
+              .join("")}</tr>`,
+          )
+          .join("")}</tbody>`;
+      $$("th", table).forEach((th) =>
+        th.addEventListener("click", () => {
+          const col = Number(th.dataset.col);
+          const [, key, kind] = result.columns[col];
+          const ascendingFirst = key === "rank" || kind === "text" || kind === "seq" || /mismatch|hitsE|count|consecutive|@template/.test(key);
+          const dir = result.sort && result.sort.col === col ? -result.sort.dir : ascendingFirst ? 1 : -1;
+          const missing = dir > 0 ? Infinity : -Infinity;
+          const v = (c) => value(c, key) ?? (kind === "text" || kind === "seq" ? "" : missing);
+          result.sort = { col, dir };
+          result.rows = [...result.rows].sort((a, b) => (v(a) < v(b) ? -dir : v(a) > v(b) ? dir : 0));
+          renderTable();
+        }),
+      );
+      const byId = new Map(data.candidates.map((c) => [c.identifier, c]));
+      $$("tbody tr", table).forEach((tr) => tr.addEventListener("click", () => selectingText() || select(byId.get(tr.dataset.id))));
+    }
+
+    function renderPlot() {
+      const map = result.map;
+      plotWrap.hidden = !map;
+      if (!map) return;
+      const W = Math.max(320, plotWrap.clientWidth || 800), H = 150;
+      // Map brightness from Behrens et al. (2003); lines mark the ranked candidates.
+      const left = 34, right = 12, top = 22, bottom = 30;
+      const pw = W - left - right, ph = H - top - bottom;
+      const x = (pos) => left + ((pos - 1) / map.length) * pw;
+      const y = (f) => top + ph * (1 - f);
+      const runs = map.runs
+        .map((r) => `<rect class="cls cls-${r.shade}" x="${x(r.start).toFixed(2)}" width="${Math.max(0.5, x(r.end + 1) - x(r.start)).toFixed(2)}" y="${y(r.level).toFixed(2)}" height="${(ph * r.level).toFixed(2)}"><title>${r.start}–${r.end}: class ${r.class}</title></rect>`)
+        .join("");
+      const regions = map.regions
+        .filter((r) => r.name.startsWith("V"))
+        .map((r) => `<text x="${((x(r.start) + x(r.end + 1)) / 2).toFixed(1)}" y="${H - 16}" text-anchor="middle">${escapeHtml(r.name)}</text>`)
+        .join("");
+      const best = new Set(result.data.best);
+      const hits = result.data.candidates
+        .filter((c) => c.rank != null && result.template && c.values[result.template] != null)
+        .map((c) => {
+          const px = x(c.values[result.template]).toFixed(2);
+          const cls = `hit${best.has(c.identifier) ? " best" : ""}${c === result.selected ? " sel" : ""}`;
+          return `<line class="${cls}" data-id="${escapeHtml(c.identifier)}" x1="${px}" x2="${px}" y1="${top - 8}" y2="${top + ph}"><title>${escapeHtml(c.identifier)} · ${escapeHtml(c.sequence)} · rank ${c.rank}</title></line>`;
+        })
+        .join("");
+      const ticks = [0, 0.5, 1]
+        .map((f) => `<line class="grid" x1="${left}" x2="${left + pw}" y1="${y(f)}" y2="${y(f)}"/><text x="${left - 5}" y="${y(f) + 3.5}" text-anchor="end">${f}</text>`)
+        .join("");
+      plot.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      plot.setAttribute("height", H);
+      plot.innerHTML = `${ticks}${runs}${hits}${regions}
+        <text x="${left}" y="${H - 3}">1</text><text x="${left + pw}" y="${H - 3}" text-anchor="end">${map.length}</text>
+        <text x="${left + pw / 2}" y="${H - 3}" text-anchor="middle">${result.gene === "18S" ? "S. cerevisiae 18S" : "E. coli 16S"} position · bars: brightness · lines: ranked oligos</text>`;
+      $$(".hit", plot).forEach((l) => l.addEventListener("click", () => select(result.data.candidates.find((c) => c.identifier === l.dataset.id), true)));
+    }
+
+    const copyButton = (text) => `<button type="button" class="btn ghost small" data-copy="${escapeHtml(text)}">Copy</button>`;
+
+    function taxonSummary(names) {
+      // Hit identities are whole headers: count them by genus (second-last rank) when SILVA-style.
+      const counts = new Map();
+      for (const name of names) {
+        const tax = name.split(/\s+/).slice(1).join(" ").split(";").map((t) => t.trim()).filter(Boolean);
+        const key = tax.length >= 2 ? tax[tax.length - 2] : tax[0] || name.split(/\s+/)[0];
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      return [...counts].sort((a, b) => b[1] - a[1]);
+    }
+
+    function thoroughHtml(t) {
+      if (!t) return "";
+      const parts = [];
+      if (t.self_dimers) {
+        parts.push(`<div><h3>Self-dimers ≥ ${escapeHtml(result.request.settings.thorough_settings?.self_dimer ?? 5)} bp: ${t.self_dimers.count}</h3>${t.self_dimers.diagrams
+          .slice(0, 6)
+          .map((d) => `<pre>${escapeHtml(d.join("\n"))}</pre>`)
+          .join("")}${t.self_dimers.diagrams.length > 6 ? `<p class="muted">… ${t.self_dimers.diagrams.length - 6} more</p>` : ""}</div>`);
+      }
+      if (t.hairpins) {
+        const seq = result.selected.sequence;
+        parts.push(`<div><h3>Hairpins: ${t.hairpins.count}</h3>${t.hairpins.highlights
+          .slice(0, 6)
+          .map((h) => `<pre>${escapeHtml(seq)}\n${escapeHtml(h)}</pre>`)
+          .join("")}</div>`);
+      }
+      const mm = t.mismatches
+        .map((m) => {
+          const taxa = taxonSummary(m.identities);
+          return `<div><h3>${m.mismatches} wildcard${m.mismatches === 1 ? "" : "s"}: ${m.hits} excluding sequence${m.hits === 1 ? "" : "s"}</h3>
+            ${m.positions.length ? `<p class="muted">Positions (hits): ${m.positions.map(([p, n]) => `${escapeHtml(p)} (${n})`).join(", ")}</p>` : ""}
+            ${taxa.length ? `<div class="table-wrap taxa-wrap"><table class="results-table taxa"><thead><tr><th>Hit taxon</th><th class="num">Sequences</th></tr></thead>
+              <tbody>${taxa.map(([n, c]) => `<tr><td class="taxon" title="${escapeHtml(n)}">${escapeHtml(n)}</td><td class="num">${c}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+        })
+        .join("");
+      return `<div class="two-col">${parts.join("")}${mm}</div>`;
+    }
+
+    function renderDetails() {
+      const c = result.selected;
+      if (!c) {
+        box.hidden = true;
+        return;
+      }
+      const v = c.values;
+      const probe = v.revCom;
+      const pos = result.template ? v[result.template] : null;
+      const tm = (x) => (x == null ? "—" : `${fmt(x, 1)} °C`);
+      box.innerHTML = `
+        <div class="detail-head"><h2>${escapeHtml(c.identifier)}</h2>
+          <span class="muted">${c.rank != null ? `rank ${c.rank}` : c.passed_filter ? "not ranked" : "filtered out"}${pos != null ? ` · ${result.gene === "18S" ? "S. cerevisiae" : "E. coli"} position ${pos}` : ""}${v.region ? ` · ${escapeHtml(v.region)}` : ""}</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn small" data-action="analyse-oligo">Primer analysis</button>
+          <button type="button" class="btn small" data-action="to-autodimer">Add to AutoDimer</button></div>
+        <div class="primer-cards">
+          <div class="primer-card fwd"><h3>Oligo, target sense (forward primer)</h3><div class="ino-row"><span class="ino-seq">${escapeHtml(c.sequence)}</span>${copyButton(c.sequence)}</div></div>
+          <div class="primer-card rev"><h3>Probe / reverse primer (5′→3′)</h3><div class="ino-row"><span class="ino-seq">${escapeHtml(probe)}</span>${copyButton(probe)}</div></div>
+        </div>
+        <div class="tiles">
+          ${tile("Target coverage", `${(v.hitsT_prop * 100).toFixed(1)}%`, `${v.hitsT.toLocaleString()} occurrences in ${result.data.target_sequences.toLocaleString()} sequences`)}
+          ${tile("Excluding hits", v.hitsE.toLocaleString(), [1, 2, 3, 4].filter((k) => v[`mismatch${k}_indel`] != null).map((k) => `≤${k} edit${k > 1 ? "s" : ""}: ${v[`mismatch${k}_indel`]}`).join(" · ") || "exact matches")}
+          ${tile("Tm", tm(v.Tm_NN), `nearest-neighbour; OligoN formula ${tm(v.Tm)}`)}
+          ${tile("Formamide", v.F35t == null ? "—" : `${fmt(v.F35t, 1)} %`, "for 35 °C hybridisation")}
+          ${v.class ? tile("Accessibility", `<span class="class-chip cls-${escapeHtml(v.class)}">${escapeHtml(v.class)}</span> ${fmt(v.average_brightness, 2)}`, `brightness ${fmt(v.average_min_brightness, 2)}–${fmt(v.average_max_brightness, 2)}`) : ""}
+          ${tile("Self-dimer ΔG", v.dimer_dG == null ? "—" : `${fmt(v.dimer_dG, 2)}`, `kcal/mol; probe ${v.probe_dimer_dG == null ? "—" : fmt(v.probe_dimer_dG, 2)}`)}
+        </div>
+        ${c.thorough ? `<h3>Thorough test</h3>${thoroughHtml(c.thorough)}` : ""}`;
+      box.hidden = false;
+      $$("[data-copy]", box).forEach((b) =>
+        b.addEventListener("click", async () => {
+          b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Copy failed";
+        }),
+      );
+      $('[data-action="analyse-oligo"]', box).addEventListener("click", () => {
+        const tab = $("#tab-analyse");
+        field(tab, "forward").value = c.sequence;
+        field(tab, "reverse").value = probe;
+        $('.tabs [data-tab="analyse"]').click();
+        $("form", tab).requestSubmit();
+      });
+      $('[data-action="to-autodimer"]', box).addEventListener("click", () => {
+        const ta = field($("#tab-autodimer"), "sequences");
+        const text = ta.value.trim();
+        ta.value = `${text ? `${text}\n` : ""}>${c.identifier} probe\n${probe}\n`;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        toast(`Added ${c.identifier} probe to AutoDimer`);
+      });
+    }
+
+    function select(c, scroll = false) {
+      if (!c) return;
+      result.selected = c;
+      renderTable();
+      renderPlot();
+      renderDetails();
+      const row = scroll && $(`tr[data-id="${CSS.escape(c.identifier)}"]`, table);
+      if (row) {
+        const head = $("thead", table).offsetHeight;
+        if (row.offsetTop - head < tableWrap.scrollTop || row.offsetTop + row.offsetHeight > tableWrap.scrollTop + tableWrap.clientHeight) {
+          tableWrap.scrollTop = row.offsetTop - head - tableWrap.clientHeight / 3;
+        }
+      }
+    }
+
+    function clearResults() {
+      result = null;
+      [summary, plotWrap, actions, tableWrap, box].forEach((el) => (el.hidden = true));
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = event.submitter;
+      setStatus(panel, "");
+      clearResults();
+      const body = request();
+      await busy(button, async () => {
+        setStatus(panel, "Searching for specific oligos… (large sets can take a minute)", "busy");
+        try {
+          const data = await api("/oligon", body);
+          const gene = body.settings.access.gene;
+          if (gene && !maps[gene]) maps[gene] = await api(`/oligon/map/${gene}`);
+          const template = data.columns.find((k) => k.endsWith("_start_position") && k !== "start_position") || null;
+          const columns = OLIGON_COLUMNS.filter(([, key]) => ["rank", "identifier", "sequence"].includes(key) || (key === "@template" ? template : data.columns.includes(key)));
+          const rows = [...data.candidates].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
+          result = { data, columns, rows, sort: null, selected: null, map: gene ? maps[gene] : null, gene, template, request: body };
+          setStatus(panel, data.candidates.length ? "" : "No oligos meet these criteria. Lower the minimum presence in the target or raise the maximum in the excluding set.", data.candidates.length ? "" : "error");
+          if (!data.candidates.length) return;
+          showSelect.value = data.candidates.some((c) => c.rank != null) ? "ranked" : "all";
+          renderSummary();
+          const first = data.candidates.find((c) => c.identifier === data.best[0]) || rows[0];
+          select(first, true);
+        } catch (err) {
+          clearResults();
+          setStatus(panel, err.message, "error");
+        }
+      });
+    });
+    showSelect.addEventListener("change", () => result && renderTable());
+    const base = () => (result ? (result.request.source.patterns?.[0] || "oligoN").replace(/[^\w.-]+/g, "_") : "oligoN");
+    const tsv = (rows, withRank) => {
+      const cols = result.data.columns;
+      const head = ["identifier", "sequence", ...cols, ...(withRank ? ["rank"] : [])];
+      const lines = rows.map((c) => [c.identifier, c.sequence, ...cols.map((k) => c.values[k] ?? ""), ...(withRank ? [c.rank] : [])].join("\t"));
+      return [head.join("\t"), ...lines].join("\n") + "\n";
+    };
+    const bestRows = () => result.data.best.map((id) => result.data.candidates.find((c) => c.identifier === id));
+    $('[data-action="export-log"]', panel).addEventListener("click", () => result && download(`${base()}_log.tsv`, tsv(result.data.candidates, false), "text/tab-separated-values"));
+    $('[data-action="export-best"]', panel).addEventListener("click", () => result && download(`${base()}_best.tsv`, tsv(bestRows(), true), "text/tab-separated-values"));
+    $('[data-action="export-fasta"]', panel).addEventListener("click", () => result && download(`${base()}_candidates.fasta`, visibleRows().map((c) => `>${c.identifier}\n${c.sequence}\n`).join("")));
+    $('[data-action="export-probes"]', panel).addEventListener("click", () => result && download(`${base()}_probes.fasta`, visibleRows().map((c) => `>${c.identifier}_revCom\n${c.values.revCom}\n`).join("")));
+    window.addEventListener("resize", () => result && !panel.hidden && renderPlot());
+    $('.tabs [data-tab="oligon"]').addEventListener("click", () => result && requestAnimationFrame(renderPlot));
+  }
+
   // ---------------------------------------------------------- AutoDimer tab
 
   const AUTODIMER_KEY = "poet.autodimer.v1";
@@ -1759,6 +2230,7 @@
     initDuplex();
     initDegenerate();
     initUniversal();
+    initOligon();
     initSequenceBoxes();
     initAutoDimer();
     initEnsembl();

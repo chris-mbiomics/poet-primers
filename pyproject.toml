@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "poet-primers"
-version = "2.1.1"
-description = "POET (Primer & Oligo Evaluation Toolkit): primer design for PCR, bisulphite PCR, real-time PCR and sequencing, multiplex dimer screening and degenerate primers; started as a Python port of PerlPrimer"
+version = "2.2.0"
+description = "POET (Primer & Oligo Evaluation Toolkit): primer design for PCR, bisulphite PCR, real-time PCR and sequencing, multiplex dimer screening, degenerate primers and group-specific probes; started as a Python port of PerlPrimer"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "GPL-2.0-or-later"
+license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Christian Romberg", email = "c.romberg@tum.de" }]
-keywords = ["primer design", "PCR", "qPCR", "bisulphite", "oligo", "multiplex", "bioinformatics"]
+keywords = ["primer design", "PCR", "qPCR", "bisulphite", "oligo", "multiplex", "FISH probe", "16S", "bioinformatics"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Bio-Informatics",

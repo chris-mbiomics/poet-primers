@@ -1,0 +1,19 @@
+# Miniforge environment for developing and building POET, with MAFFT and the original
+# OligoN-Design scripts (for the parity tests). Install Miniforge into ./miniforge3 without
+# `conda init` (bash Miniforge3-Linux-x86_64.sh -b -p miniforge3), then from this directory:
+#
+#   miniforge3/bin/mamba env update -p miniforge3 -f environment.yml
+#
+# and use miniforge3/bin/python, miniforge3/bin/pytest, ... directly (no activation needed).
+# Bioconda has MAFFT and OligoN-Design for Linux and Intel macOS only.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.14  # required by oligon-design 1.1.0
+  - pip
+  - mafft>=7.526
+  # OligoN-Design 1.1.0 (Sandin et al. 2026): brings biopython, pandas, hmmer and glimpse (agrep)
+  - oligon-design=1.1.0
+  - pip:
+      - -e .[dev,server,desktop,bundle]

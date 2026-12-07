@@ -55,6 +55,8 @@ def test_defaults(client: FlaskClient) -> None:
     assert data["conditions"]["salt_correction"] == "von_ahsen"
     assert data["autodimer"]["min_score"] == 7
     assert data["autodimer"]["hairpin_min_score"] == 4
+    assert data["oligon"]["find"]["lengths"] == "18 20"
+    assert data["oligon"]["find"]["mismatches"] == "0"  # oligoNdesign tests indels instead
 
 
 def test_features(client: FlaskClient, seq: str) -> None:
@@ -413,3 +415,101 @@ class TestSchema:
     def test_validation_errors_become_schema_errors(self) -> None:
         with pytest.raises(SchemaError, match="Tm"):
             build(PCRSettings, {"min_tm": 70})
+
+
+# ------------------------------------------------------------ OligoN-Design
+
+
+@pytest.fixture
+def oligon_client(tmp_path: Any) -> FlaskClient:
+    from poet_primers.refdb import Registry
+
+    rng = random.Random(8)
+    root = random_dna(rng, 300)
+    group = "".join(
+        b if i % 15 else "ACGT"[(("ACGT".index(b)) + 1) % 4] for i, b in enumerate(root)
+    )
+
+    def variant(seq: str) -> str:
+        chars = list(seq)
+        for i in rng.sample(range(len(chars)), 2):
+            chars[i] = rng.choice("ACGT")
+        return "".join(chars)
+
+    lines = [f">t{i} Bacteria;Target;Genus_a\n{variant(group)}\n" for i in range(6)]
+    lines += [f">e{i} Bacteria;Other;Genus_b\n{variant(root)}\n" for i in range(10)]
+    fasta = tmp_path / "ref.fasta"
+    fasta.write_text("".join(lines))
+    config = tmp_path / "databases.ini"
+    config.write_text(f"[databases]\nTest DB = {fasta}\n")
+    registry = Registry(config=config, environ="")
+    return create_app({"TESTING": True, "REFERENCE_DBS": registry}).test_client()
+
+
+def test_oligon_databases_and_taxa(oligon_client: FlaskClient) -> None:
+    data = oligon_client.get("/api/oligon/databases").get_json()
+    assert [d["name"] for d in data["databases"]] == ["Test DB"]
+    assert "available" in data["mafft"]
+    status, data = post(
+        oligon_client, "/oligon/taxa", {"source": {"database": "Test DB", "patterns": ["Genus_a"]}}
+    )
+    assert status == 200
+    assert (data["sequences"], data["target"], data["excluding"]) == (16, 6, 10)
+    assert {"rank": 1, "name": "Target", "sequences": 6} in data["taxa"]
+
+
+def test_oligon_design_from_database(oligon_client: FlaskClient) -> None:
+    body = {
+        "source": {"database": "Test DB", "patterns": ["Genus_a"]},
+        "settings": {"access": {"gene": ""}, "find": {"lengths": "16"}},
+    }
+    status, data = post(oligon_client, "/oligon", body)
+    assert status == 200, data
+    assert data["target_sequences"] == 6 and data["excluding_sequences"] == 10
+    assert data["candidates"] and data["best"]
+    first = data["candidates"][0]
+    assert {"identifier", "sequence", "values", "rank", "passed_filter"} <= set(first)
+    assert "mismatch1_indel" in data["columns"] and "Tm_NN" in data["columns"]
+
+
+def test_oligon_design_from_fasta(client: FlaskClient) -> None:
+    body = {
+        "source": {
+            "target": ">t1\nACGTACGTTTGACCAGTAGG\n>t2\nACGTACGTTTGACCAGTAGC\n",
+            "excluding": ">e1\nACGTACGTAAAAAAAAAAAA\n",
+        },
+        "settings": {"access": {"gene": ""}, "find": {"lengths": "12", "min_target": 1.0}},
+    }
+    status, data = post(client, "/oligon", body)
+    assert status == 200, data
+    assert {c["sequence"] for c in data["candidates"]} >= {"GTTTGACCAGTA"}
+
+
+def test_oligon_map(client: FlaskClient) -> None:
+    data = client.get("/api/oligon/map/16S").get_json()
+    assert data["length"] == 1542
+    assert data["runs"][0]["start"] == 1 and data["runs"][-1]["end"] == 1542
+    assert [r["name"] for r in data["regions"] if r["name"].startswith("V")][:2] == ["V1", "V2"]
+    assert client.get("/api/oligon/map/23S").status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"source": {"database": "Nope", "patterns": ["x"]}}, "Unknown reference database"),
+        ({"source": {"database": "Test DB"}}, "Enter a pattern"),
+        ({"source": {"database": "Test DB", "patterns": ["zzz"]}}, "No target sequences"),
+        ({"source": {"target": "", "excluding": ">e\nAC"}}, "no FASTA"),
+        ({"source": {"path": "/etc/passwd"}}, "unknown field"),
+        (
+            {
+                "source": {"database": "Test DB", "patterns": ["Genus_a"]},
+                "settings": {"find": {"lengths": "4"}},
+            },
+            "between 6 and 100",
+        ),
+    ],
+)
+def test_oligon_errors(oligon_client: FlaskClient, body: Any, message: str) -> None:
+    status, data = post(oligon_client, "/oligon", body)
+    assert status == 400 and message in data["error"], data

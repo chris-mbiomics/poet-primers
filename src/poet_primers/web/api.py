@@ -50,6 +50,7 @@ from ..design import (
 from ..duplex import Hybrid, RnaDnaParams, analyse_duplex
 from ..exons import AlignmentError, map_exons
 from ..features import CpGSettings, Region, find_cpg_islands, find_orf, highlight_regions
+from ..oligon import OligoNSettings
 from ..report import (
     MapPrimers,
     PairAnalysis,
@@ -273,6 +274,7 @@ def defaults() -> Response:
         cpg=dump(CpGSettings()),
         autodimer=dump(AutoDimerSettings()),
         universal={"trim": dump(TrimSettings()), "settings": dump(DegePrimeSettings())},
+        oligon=dump(OligoNSettings()),
         anchor=DEFAULT_ANCHOR,
     )
 
