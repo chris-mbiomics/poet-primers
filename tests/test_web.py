@@ -252,6 +252,10 @@ def test_duplex_binding_site(client: FlaskClient) -> None:
     assert data["thermo"]["tm"] < data["perfect"]["tm"]
     assert len(data["perfect_curve"]) == len(data["curve"])
 
+    # Adjacent mismatches: the error names the target columns involved.
+    status, data = post(client, "/duplex", {"sequence": "ACGTACGT", "target": "TGCTAGCA"})
+    assert status == 400 and data["columns"] == [4, 5]
+
 
 @pytest.mark.parametrize(
     ("body", "message"),

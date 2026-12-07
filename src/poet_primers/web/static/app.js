@@ -83,10 +83,12 @@
     });
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
+      let data = null;
       try {
-        message = (await response.json()).error || message;
+        data = await response.json();
+        message = data.error || message;
       } catch { /* not JSON */ }
-      throw new Error(message);
+      throw Object.assign(new Error(message), { data });
     }
     return raw ? response : response.json();
   }
@@ -856,6 +858,9 @@
     let result = null;
     // Edited binding site (3'→5', oligo length + 2) for `site.oligo`; "" is the perfect complement.
     let site = { oligo: "", target: "" };
+    // Earlier binding sites (for Undo), and the last result that calculated.
+    let history = [];
+    let lastGood = null;
     const savedSite = storageGet(DUPLEX_SITE_KEY);
     if (savedSite && typeof savedSite.oligo === "string" && typeof savedSite.target === "string") site = savedSite;
 
@@ -918,8 +923,10 @@
     // ---- binding site view
     const CELL = 28;
 
-    function siteHtml(data) {
+    function siteHtml(data, problem = null) {
       const [oc, tc] = chemOf(data.hybrid);
+      const bad = new Set(problem?.columns ?? []);
+      const flag = (c) => (bad.has(c) ? " bad" : "") + (data.target[c] !== data.complement[c] ? " edited" : "");
       const n = data.oligo.length;
       const target = data.target;
       const firstPaired = target.slice(1, -1).search(/[^-]/);
@@ -937,16 +944,16 @@
           const where = c === 0 ? "past the oligo's 5′ end" : "past the oligo's 3′ end";
           strand += t === GAP
             ? (end ? `<button type="button" class="dx-cell dx-base slot" data-col="${c}" title="Add a dangling target base ${where}">+</button>` : '<span class="dx-cell"></span>')
-            : `<button type="button" class="dx-cell dx-base ${tc} dangle" data-col="${c}" title="Dangling base ${where}">${t}</button>`;
+            : `<button type="button" class="dx-cell dx-base ${tc} dangle${flag(c)}" data-col="${c}" title="Dangling base ${where}">${t}</button>`;
           continue;
         }
         const b = data.oligo[i];
         const kind = data.pairs[i];
         oligo += `<span class="dx-cell dx-base ${oc} k-${kind}${b === "I" ? " ino" : ""}" title="${b}${i + 1}">${b}</span>`;
-        bonds += `<span class="dx-bond k-${kind}" title="${b}${i + 1}·${t === GAP ? "–" : t}: ${PAIR_NAMES[kind]}">${bondHtml(kind, b)}</span>`;
+        bonds += `<span class="dx-bond k-${kind}${bad.has(c) ? " bad" : ""}" title="${b}${i + 1}·${t === GAP ? "–" : t}: ${PAIR_NAMES[kind]}">${bondHtml(kind, b)}</span>`;
         strand += t === GAP
-          ? `<button type="button" class="dx-cell dx-base slot" data-col="${c}" title="Unpaired: no target base opposite ${b}${i + 1}">·</button>`
-          : `<button type="button" class="dx-cell dx-base ${tc} k-${kind}" data-col="${c}" title="${PAIR_NAMES[kind]} opposite ${b}${i + 1}: click to change">${t}</button>`;
+          ? `<button type="button" class="dx-cell dx-base slot${flag(c)}" data-col="${c}" title="Unpaired: no target base opposite ${b}${i + 1}">·</button>`
+          : `<button type="button" class="dx-cell dx-base ${tc} k-${kind}${flag(c)}" data-col="${c}" title="${PAIR_NAMES[kind]} opposite ${b}${i + 1}: click to change">${t}</button>`;
       }
       const span = (from, to) => `style="left:${from * CELL + CELL / 2}px;width:${(to - from) * CELL}px"`;
       const tFirst = target.search(/[^-]/), tLast = target.length - 1 - [...target].reverse().join("").search(/[^-]/);
@@ -961,7 +968,16 @@
           ${data.target[0] !== GAP || data.target[n + 1] !== GAP ? `<span class="pill">dangling end${data.target[0] !== GAP && data.target[n + 1] !== GAP ? "s" : ""}</span>` : ""}
           ${!custom ? '<span class="pill good">perfect match</span>' : ""}</span>
           <span class="spacer"></span>
+          <button type="button" class="btn ghost small" data-action="site-undo" ${history.length ? "" : "disabled"} title="Undo the last change to the binding site">↶ Undo</button>
           <button type="button" class="btn ghost small" data-action="site-reset" ${custom ? "" : "disabled"}>Reset to perfect match</button></div>
+        ${problem ? `<div class="site-warning" role="alert">
+          <span class="sw-icon" aria-hidden="true">!</span>
+          <div class="sw-body"><strong>This binding site can't be calculated.</strong> ${escapeHtml(problem.message)}.
+            ${bad.size ? "The bases involved are outlined in red; change one of them, or:" : ""}
+            <div class="sw-actions">
+              ${history.length ? '<button type="button" class="btn small" data-action="site-undo">↶ Undo last change</button>' : ""}
+              ${[...bad].some((c) => data.target[c] !== data.complement[c]) ? '<button type="button" class="btn small" data-action="site-revert">Set outlined bases back to the perfect match</button>' : ""}
+            </div></div></div>` : ""}
         <div class="dx-scroll">
           ${row("ruler", "", ruler, "")}
           ${row(`strand ${oc}`, `${chemTag(oc, "oligo")}<b>5′</b>`, oligo, "<b>3′</b>", `<span class="dx-backbone" ${span(1, n)}></span>`)}
@@ -1062,9 +1078,38 @@
         const from = Math.min(i, ...others), to = Math.max(i, ...others);
         for (let k = from; k <= to; k++) if (t[k + 1] === GAP) t[k + 1] = complementBase(data.oligo[k], tc);
       }
-      site = { oligo: data.oligo, target: t.join("") };
+      setSite(data.oligo, t.join(""));
+    }
+
+    // Change the binding site (remembering the old one for Undo) and recalculate.
+    function setSite(oligo, target) {
+      history.push(site.target && site.oligo === oligo ? site.target : "");
+      if (history.length > 100) history.shift();
+      site = { oligo, target };
       saveSite();
       run(null);
+    }
+
+    function undoSite() {
+      if (!history.length) return;
+      const target = history.pop();
+      site = { oligo: target ? result.data.oligo : "", target };
+      saveSite();
+      run(null);
+    }
+
+    // Put the outlined (unsupported) target bases back to the perfect complement.
+    function revertProblem() {
+      const { data, problem } = result;
+      const t = [...data.target];
+      for (const c of problem?.columns ?? []) t[c] = data.complement[c];
+      // Re-pairing an unpaired base must not leave a bulge: pair everything up to the run.
+      const n = data.oligo.length;
+      const core = t.slice(1, -1), paired = core.flatMap((x, k) => (x !== GAP ? [k] : []));
+      for (let k = Math.min(...paired); k <= Math.max(...paired); k++) if (t[k + 1] === GAP) t[k + 1] = data.complement[k + 1];
+      if (core[0] === GAP) t[0] = GAP;
+      if (core[n - 1] === GAP) t[n + 1] = GAP;
+      setSite(data.oligo, t.join(""));
     }
 
     box.addEventListener("click", (event) => {
@@ -1079,16 +1124,43 @@
         return;
       }
       if (event.target.closest('[data-action="site-reset"]')) resetSite();
+      if (event.target.closest('[data-action="site-undo"]')) undoSite();
+      if (event.target.closest('[data-action="site-revert"]')) revertProblem();
     });
 
     function resetSite() {
+      if (site.target) history.push(site.target);
       site = { oligo: "", target: "" };
       saveSite();
       run(null);
     }
 
     // ---- results
+    // A binding site the parameters don't cover: keep it editable, with the last valid numbers greyed out.
+    function renderProblem() {
+      const { data, problem } = result;
+      const [oc, tc] = chemOf(data.hybrid);
+      const stale = lastGood && lastGood.oligo === data.oligo && lastGood.hybrid === data.hybrid ? lastGood : null;
+      const scroll = $(".dx-scroll", box)?.scrollLeft ?? 0;
+      box.innerHTML = `
+        <div class="detail-head"><h2 class="duplex-title">${chemTag(oc)} oligo <span class="on">on</span> ${chemTag(tc)} target</h2><span class="spacer"></span>
+          <span class="muted">${data.length} nt · ${fmt(data.gc, 1)} % GC · ${PARAM_LABELS[data.params] ?? data.params} (Biopython)</span></div>
+        ${stale ? `<div class="tiles stale" title="Results for the last binding site that could be calculated">
+          ${tile("Tm · last valid site", `${fmt(stale.thermo.tm, 1)}<span class="unit">°C</span>`, "not updated for this binding site", "hero")}
+          ${tile("ΔG₃₇ (kcal/mol)", fmt(stale.thermo.dg37, 2))}
+          ${tile("ΔH (kcal/mol)", fmt(stale.thermo.dh, 1))}
+          ${tile("ΔS (cal/K·mol)", fmt(stale.thermo.ds, 1))}
+        </div>` : ""}
+        ${siteHtml(data, problem)}`;
+      const view = $(".dx-scroll", box);
+      if (view) {
+        view.scrollLeft = scroll;
+        view.addEventListener("scroll", closePopover, { passive: true });
+      }
+    }
+
     function render() {
+      if (result.problem) return renderProblem();
       const { data } = result;
       const [oc, tc] = chemOf(data.hybrid);
       const t = data.thermo;
@@ -1148,7 +1220,7 @@
 
     function renderCurve() {
       const wrap = $('[data-role="curve"]', box);
-      if (wrap) wrap.innerHTML = curveSvg(result.data, wrap.clientWidth);
+      if (wrap && !result.problem) wrap.innerHTML = curveSvg(result.data, wrap.clientWidth);
     }
 
     function showError(message) {
@@ -1171,7 +1243,10 @@
           const conditions = { ...prefsConditions(), salt_correction: saltCorrection() };
           for (const [k, v] of Object.entries(values.conditions)) if (v !== null) conditions[k] = v;
           const oligo = normalisedOligo();
-          if (site.target && site.oligo.replace(/U/g, "T") !== oligo.replace(/U/g, "T")) site = { oligo: "", target: "" };
+          if (site.target && site.oligo.replace(/U/g, "T") !== oligo.replace(/U/g, "T")) {
+            site = { oligo: "", target: "" };
+            history = [];
+          }
           const body = {
             sequence: values.sequence,
             hybrid: values.hybrid,
@@ -1183,7 +1258,21 @@
             dmso_percent: values.dmso_percent ?? 0,
             conditions,
           };
-          result = { data: await api("/duplex", body) };
+          try {
+            result = { data: await api("/duplex", body) };
+            lastGood = result.data;
+          } catch (err) {
+            if (!site.target || !err.data?.columns) throw err;
+            // The oligo is fine; only the edited binding site isn't covered by the parameters.
+            const perfect = await api("/duplex", { ...body, target: "" });
+            const [, tc] = chemOf(perfect.hybrid);
+            const target = tc === "rna" ? site.target.replace(/T/g, "U") : site.target.replace(/U/g, "T");
+            const pairs = [...perfect.oligo].map((b, i) => pairKind(b, target[i + 1], perfect.hybrid));
+            result = {
+              data: { ...perfect, target, pairs, mismatches: pairs.filter((p) => p === "mismatch").length },
+              problem: { message: err.message.replace(/\.$/, ""), columns: err.data.columns },
+            };
+          }
           if (site.target) site = { oligo: result.data.oligo, target: result.data.target };
           box.hidden = false;
           render();
@@ -1213,8 +1302,8 @@
         [...result.data.oligo].forEach((b, i) => {
           if (b === "I" && t[i + 1] !== GAP) t[i + 1] = tc === "rna" && base === "T" ? "U" : base;
         });
-        site = { ...site, target: t.join("") };
-        saveSite();
+        setSite(site.oligo, t.join(""));
+        return;
       }
       if (result) run(null);
     });

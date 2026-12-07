@@ -215,6 +215,18 @@ RNA_INOSINE_TERMINAL = (2.0, 6.5)
 _RNA_INOSINE_TABLE: Table = {k.replace("U", "T"): v for k, v in RNA_INOSINE_NN.items()}
 
 
+class BindingSiteError(ValueError):
+    """The binding site has pairs the parameters do not cover.
+
+    ``columns`` are the offending positions in the ``len(oligo) + 2`` target
+    layout (see ``parse_target``).
+    """
+
+    def __init__(self, message: str, columns: Sequence[int] = ()) -> None:
+        super().__init__(message)
+        self.columns = tuple(sorted(set(columns)))
+
+
 class PairKind(enum.Enum):
     MATCH = "match"  # Watson-Crick
     WOBBLE = "wobble"  # G·U in RNA/RNA
@@ -419,14 +431,30 @@ class _Biopython:
     shift: int
     paired: str  # top strand of the paired region (for salt corrections)
     tables: dict[str, Table]
+    # Aligned strands (``.`` for no base) and each column's position in the target layout.
+    top: str
+    bottom: str
+    columns: tuple[int, ...]
+
+    def locate(self, key: str) -> tuple[int, ...]:
+        """Target-layout columns of the neighbour pair Biopython named in ``key``."""
+        upper, lower = key.split("/")
+        for i in range(len(self.top) - 1):
+            a, b = self.top[i : i + 2], self.bottom[i : i + 2]
+            if key in (f"{a}/{b}", f"{b[::-1]}/{a[::-1]}") or (upper, lower) == (b[::-1], a[::-1]):
+                return self.columns[i], self.columns[i + 1]
+        return ()
 
 
 def _biopython_args(oligo: str, target: str, hybrid: Hybrid, params: Params) -> _Biopython:
     top = "." + oligo.replace("U", "T") + "."
     bottom = target.replace("U", "T").replace(GAP, ".")
-    cols = [(a, b) for a, b in zip(top, bottom, strict=True) if a != "." or b != "."]
+    kept = [
+        (a, b, c) for c, (a, b) in enumerate(zip(top, bottom, strict=True)) if a != "." or b != "."
+    ]
     if hybrid is Hybrid.DNA_RNA:  # Biopython's hybrid tables want the RNA strand on top.
-        cols = [(b, a) for a, b in reversed(cols)]
+        kept = [(b, a, c) for a, b, c in reversed(kept)]
+    cols = [(a, b) for a, b, _ in kept]
     seq = "".join(a for a, _ in cols)
     c_seq = "".join(b for _, b in cols)
     lead = len(seq) - len(seq.lstrip(".")) - (len(c_seq) - len(c_seq.lstrip(".")))
@@ -452,7 +480,16 @@ def _biopython_args(oligo: str, target: str, hybrid: Hybrid, params: Params) -> 
         nn = _BANERJEE_TABLE if params is RnaDnaParams.BANERJEE_2020 else MeltingTemp.R_DNA_NN1
         tables = {"nn_table": nn, "tmm_table": _NO_TABLE, "imm_table": _NO_TABLE}
         tables["de_table"] = _NO_TABLE  # mismatches and dangling ends are rejected earlier
-    return _Biopython(seq.strip("."), c_seq.strip("."), lead, paired, tables)
+    return _Biopython(
+        seq.strip("."),
+        c_seq.strip("."),
+        lead,
+        paired,
+        tables,
+        seq,
+        c_seq,
+        tuple(c for _, _, c in kept),
+    )
 
 
 _NEIGHBOURS = re.compile(r"neighbors '([^']*)'")
@@ -477,7 +514,8 @@ def _tm_nn(args: _Biopython, hybrid: Hybrid, params: Params, molar: float, sym: 
         match = _NEIGHBOURS.search(str(exc))
         if not match:
             raise
-        raise ValueError(_missing_parameters(match.group(1), hybrid, params)) from None
+        key = match.group(1)
+        raise BindingSiteError(_missing_parameters(key, hybrid, params), args.locate(key)) from None
     except ZeroDivisionError:
         raise ValueError("This duplex has no defined melting temperature") from None
 
@@ -513,9 +551,12 @@ def duplex_thermo(
     target = parse_target(target, oligo, hybrid)
     pairs = classify_pairs(oligo, target, hybrid)
     if hybrid.is_hybrid and (target[0] + target[-1] != GAP * 2 or set(pairs) != {PairKind.MATCH}):
-        raise ValueError(
+        bad = [i + 1 for i, kind in enumerate(pairs) if kind is not PairKind.MATCH]
+        bad += [c for c in (0, len(target) - 1) if target[c] != GAP]
+        raise BindingSiteError(
             "RNA/DNA hybrid parameters only cover Watson-Crick pairs: no mismatches, "
-            "unpaired ends or dangling bases"
+            "unpaired ends or dangling bases",
+            bad,
         )
     sym = target == GAP + complement_strand(oligo, hybrid) + GAP and is_self_complementary(
         oligo, hybrid

@@ -10,6 +10,7 @@ from Bio.SeqUtils import MeltingTemp
 from poet_primers.duplex import (
     RNA_DNA_100MM,
     RNA_INOSINE_NN,
+    BindingSiteError,
     DnaParams,
     Hybrid,
     PairKind,
@@ -139,6 +140,17 @@ def test_short_target_is_padded() -> None:
 def test_bad_binding_site(target: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         analyse_duplex(SEQ, target=target)
+
+
+def test_binding_site_error_names_columns() -> None:
+    # Adjacent G·T and T·T mismatches at oligo positions 10 and 11 (columns 10, 11).
+    with pytest.raises(BindingSiteError) as info:
+        analyse_duplex(SEQ, target=site(SEQ, p10="T", p11="T"))
+    assert info.value.columns == (10, 11)
+    rna = "GGUCGCAAGUCC"
+    with pytest.raises(BindingSiteError) as info:
+        analyse_duplex(rna, Hybrid.RNA_DNA, target=site(rna, Hybrid.RNA_DNA, p0="A", p3="C"))
+    assert info.value.columns == (0, 3)
 
 
 def test_rna_wobble_and_mismatches() -> None:

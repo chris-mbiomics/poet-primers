@@ -558,3 +558,29 @@ button.dx-base:focus-visible { outline: 2px solid var(--accent); outline-offset:
   .details.duplex .tile.hero { grid-column: 1 / -1; }
   .dx-lab { width: 96px; }
 }
+
+/* Duplex Tm: binding site the parameters don't cover */
+.site-warning {
+  display: flex; gap: 10px; align-items: flex-start;
+  margin: 2px 0 10px; padding: 10px 12px; border-radius: 8px;
+  background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--outer) 45%, transparent);
+  font-size: 12.5px;
+}
+.sw-icon {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--outer); color: #fff; font: 800 13px var(--sans);
+}
+.sw-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dx-base.bad { border-color: var(--danger) !important; animation: bad-pulse 1.4s ease-in-out infinite; }
+.dx-bond.bad .x, .dx-bond.bad i { color: var(--danger); background-color: var(--danger); }
+.dx-bond.bad .x { background: none; }
+@keyframes bad-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 55%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--danger) 15%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .dx-base.bad { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 45%, transparent); } }
+.target .dx-base.edited::after {
+  content: ""; position: absolute; top: -4px; right: -4px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--outer); border: 1.5px solid var(--surface);
+}
+.tiles.stale { opacity: .5; filter: grayscale(1); }

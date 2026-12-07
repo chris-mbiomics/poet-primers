@@ -47,7 +47,15 @@ from ..design import (
     design_qpcr,
     design_sequencing,
 )
-from ..duplex import DnaParams, Hybrid, Params, RnaDnaParams, RnaParams, analyse_duplex
+from ..duplex import (
+    BindingSiteError,
+    DnaParams,
+    Hybrid,
+    Params,
+    RnaDnaParams,
+    RnaParams,
+    analyse_duplex,
+)
 from ..exons import AlignmentError, map_exons
 from ..features import CpGSettings, Region, find_cpg_islands, find_orf, highlight_regions
 from ..report import (
@@ -220,15 +228,16 @@ TAXONOMY_SOURCES = ("none", "headers", "table", "rdp")
 
 
 class ApiError(Exception):
-    def __init__(self, message: str, status: int = 400) -> None:
+    def __init__(self, message: str, status: int = 400, **extra: Any) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
+        self.extra = extra
 
 
 @api.errorhandler(ApiError)
 def _api_error(exc: ApiError) -> tuple[Response, int]:
-    return jsonify(error=exc.message), exc.status
+    return jsonify(error=exc.message, **exc.extra), exc.status
 
 
 @api.errorhandler(SchemaError)
@@ -424,6 +433,9 @@ def duplex() -> Response:
             req.params,
             req.target,
         )
+    except BindingSiteError as exc:
+        # The editor highlights the offending target positions.
+        raise ApiError(str(exc), columns=list(exc.columns)) from exc
     except ValueError as exc:
         raise ApiError(str(exc)) from exc
     return jsonify(dump(analysis))
