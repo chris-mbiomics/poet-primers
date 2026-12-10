@@ -3,7 +3,7 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.4.0] - 2026-12-10
 
 ### Added
 
@@ -15,6 +15,13 @@ All notable changes to POET are listed here. Versions follow
 
 ### Changed
 
+- OligoN-Design: the *Length (nt)* field takes lengths and ranges like page
+  ranges (`18,19,21-23`; default `18,20`). Space-separated values saved by
+  older versions are converted.
+- OligoN-Design: the *Near matches*, *Substitutions* and *Wildcards* lists say
+  "up to" and name the highest level (e.g. "2 edits" rather than "1 and 2
+  edits"); each level from 1 up still gets its own column.
+- OligoN-Design: the results summary no longer has an *Accessibility* tile.
 - The desktop app's *Open…* button, which added a database for the current
   session only, is replaced by *Add database…* (with a *Browse…* file picker),
   which keeps it.
@@ -180,6 +187,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.4.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.2...v2.4.0
 [2.3.2]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.1
 [2.3.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.0
