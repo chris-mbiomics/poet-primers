@@ -724,7 +724,7 @@ on Linux from the Miniforge environment (or `POET_MAFFT_PREFIX`, or the
 system's), on macOS and Windows the official MAFFT 7.526 packages, downloaded
 and checked against pinned checksums. Bioconda has no MAFFT for those two.
 In a conda build the spec takes OpenSSL from the environment (its Python
-needs it) but the graphics, font and X libraries from the host, and the AppImage
+needs it) but the graphics, font, X and SQLite libraries from the host, and the AppImage
 reads the host's CA certificates at run time.
 
 This writes `dist/poet-primers-<version>-x86_64.AppImage` on Linux (the AppImage

@@ -44,6 +44,7 @@ else:
     ]
     excludes += [
         "webview.platforms.winforms", "webview.platforms.cocoa", "clr", "PySide6", "PyQt5",
+        "sqlite3",  # see _HOST_STACK below
         # Qt modules pywebview never touches; keeps the AppImage smaller.
         "PyQt6.Qt3DCore", "PyQt6.Qt3DRender", "PyQt6.Qt3DInput", "PyQt6.Qt3DLogic",
         "PyQt6.Qt3DAnimation", "PyQt6.Qt3DExtras", "PyQt6.QtBluetooth", "PyQt6.QtCharts",
@@ -115,15 +116,22 @@ if not (IS_WIN or IS_MAC):
     _IS_CONDA = (Path(sys.prefix) / "conda-meta").is_dir()
     _CONDA_LIB = sys.prefix + "/lib/" if _IS_CONDA else "\0"
     # (Not libexpat: conda's Python links its pyexpat module against it.)
+    # libsqlite3 too: the host's NSS (libsoftokn3, collected for Qt WebEngine) loads it, and
+    # conda's links conda's ICU, which needs a newer libstdc++ than e.g. Ubuntu 22.04 has.
+    # Python's sqlite3 module (conda's, needs that libsqlite3) is excluded for the same
+    # reason; POET does not use it and Biopython copes without it.
     _HOST_STACK = (
         "libfontconfig", "libfreetype", "libxcb", "libX", "libEGL", "libGL",
         "libdrm", "libglib", "libgio", "libgobject", "libgmodule", "libgthread", "libdbus",
-        "libpng16", "libharfbuzz", "libxkbcommon", "libwayland",
+        "libpng16", "libharfbuzz", "libxkbcommon", "libwayland", "libsqlite3", "libicu",
     )
 
     def _from_conda_host_stack(entry):
+        # Only libraries directly in <env>/lib: PyQt6's own (e.g. its ICU 73) stay.
         name = entry[0].replace("\\", "/").rsplit("/", 1)[-1]
-        return str(entry[1]).startswith(_CONDA_LIB) and name.startswith(_HOST_STACK)
+        source = str(entry[1]).replace("\\", "/")
+        in_conda_lib = source.startswith(_CONDA_LIB) and "/" not in source[len(_CONDA_LIB) :]
+        return in_conda_lib and name.startswith(_HOST_STACK)
 
     # OpenSSL goes the other way: conda's Python extensions (_ssl, _hashlib) need conda's
     # libssl/libcrypto (newer symbol versions than e.g. Ubuntu 22.04's OpenSSL 3.0). The

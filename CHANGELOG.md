@@ -12,7 +12,11 @@ All notable changes to POET are listed here. Versions follow
   place of conda's, which Python's `ssl` module needs; pywebview failed to
   load and POET reported "the desktop window needs pywebview". The AppImage
   now also uses the host's CA certificates for HTTPS (Ensembl), and the build
-  fails if a bundled Python extension cannot load its libraries.
+  fails if a bundled Python extension or library cannot load its libraries.
+- The AppImage no longer bundles conda's SQLite and ICU, which need a newer
+  C++ runtime than e.g. Ubuntu 22.04 has; the system's NSS (used by the
+  window's web engine) loaded that SQLite. Python's `sqlite3` module, unused
+  by POET, is left out of the AppImage.
 - When pywebview is installed but fails to load, the error now names the
   real cause instead of asking to install it.
 
