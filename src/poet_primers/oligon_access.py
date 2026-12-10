@@ -156,11 +156,10 @@ class Mafft:
                 )
         except (OSError, subprocess.SubprocessError):
             return ""
-        return (
-            (proc.stderr or proc.stdout).strip().splitlines()[0]
-            if proc.stderr or proc.stdout
-            else ""
-        )
+        # MAFFT prints "v7.526 (2024/Apr/26)"; the Windows launcher prints other lines first.
+        lines = [x.strip() for x in (proc.stderr + "\n" + proc.stdout).splitlines() if x.strip()]
+        version = next((x for x in lines if x.startswith("v") and x[1:2].isdigit()), None)
+        return version or (lines[0] if lines else "")
 
 
 def _repo_miniforge() -> Path | None:
