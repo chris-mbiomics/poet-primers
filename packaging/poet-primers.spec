@@ -114,8 +114,9 @@ if not (IS_WIN or IS_MAC):
     # (sys.prefix: the build runs on the environment's python, activated or not.)
     _IS_CONDA = (Path(sys.prefix) / "conda-meta").is_dir()
     _CONDA_LIB = sys.prefix + "/lib/" if _IS_CONDA else "\0"
+    # (Not libexpat: conda's Python links its pyexpat module against it.)
     _HOST_STACK = (
-        "libfontconfig", "libfreetype", "libexpat", "libxcb", "libX", "libEGL", "libGL",
+        "libfontconfig", "libfreetype", "libxcb", "libX", "libEGL", "libGL",
         "libdrm", "libglib", "libgio", "libgobject", "libgmodule", "libgthread", "libdbus",
         "libpng16", "libharfbuzz", "libxkbcommon", "libwayland",
     )
@@ -126,6 +127,23 @@ if not (IS_WIN or IS_MAC):
 
     a.binaries = [e for e in a.binaries if _keep(e) and not _from_conda_host_stack(e)]
     a.datas = [e for e in a.datas if _keep(e)]
+
+    # PyInstaller adds versioned-name symlinks (libfoo.so.1 -> libfoo.so.1.2.3); drop those
+    # whose target was removed above, or the bundle would contain dangling links.
+    def _dest(entry):
+        return entry[0].replace("\\", "/")
+
+    _kept = {_dest(e) for e in a.binaries + a.datas if e[2] != "SYMLINK"}
+
+    def _live_link(entry):
+        if entry[2] != "SYMLINK":
+            return True
+        base = _dest(entry).rsplit("/", 1)[0] if "/" in _dest(entry) else ""
+        target = str(entry[1]).replace("\\", "/")
+        return (f"{base}/{target}" if base else target) in _kept or target in _kept
+
+    a.binaries = [e for e in a.binaries if _live_link(e)]
+    a.datas = [e for e in a.datas if _live_link(e)]
 
 pyz = PYZ(a.pure)  # noqa: F821
 # UTF-8 mode: reports print Unicode (°, Δ) regardless of the console/locale code page.
