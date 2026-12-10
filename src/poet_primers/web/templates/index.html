@@ -534,8 +534,8 @@
       <fieldset class="card">
         <legend>Specificity</legend>
         <div class="grid">
-          {{ edits("settings.test.mismatches", "Near matches", [("0", "off"), ("1", "1 edit"), ("1 2", "1 and 2 edits"), ("1 2 3", "1 to 3 edits")], "Count excluded sequences matching with up to this many substitutions, insertions or deletions") }}
-          {{ edits("settings.find.mismatches", "Substitutions", [("0", "off"), ("1", "1"), ("1 2", "1 and 2")], "Faster count allowing substitutions only") }}
+          {{ edits("settings.test.mismatches", "Near matches, up to", [("0", "off"), ("1", "1 edit"), ("1 2", "2 edits"), ("1 2 3", "3 edits")], "Count excluded sequences matching with up to this many substitutions, insertions or deletions. Each level from 1 up gets its own column (≤1 edit, ≤2 edits, …)") }}
+          {{ edits("settings.find.mismatches", "Substitutions, up to", [("0", "off"), ("1", "1"), ("1 2", "2")], "Faster count allowing substitutions only. Each level from 1 up gets its own column") }}
           <label class="field">
             <span>Accessibility map</span>
             <select data-path="settings.access.gene">
@@ -605,7 +605,7 @@
             {{ num("settings.max_thorough", "Candidates", "1", 1, max=500) }}
             {{ num("settings.thorough_settings.self_dimer", "Self-dimer min. (bp)", "1", 0, max=30, hint="0 = off") }}
             {{ num("settings.thorough_settings.hairpin", "Hairpin min. (bp)", "1", 0, max=30, hint="0 = off") }}
-            {{ edits("settings.thorough_settings.mismatches", "Wildcards", [("0", "off"), ("1", "1"), ("1 2", "1 and 2"), ("1 2 3", "1 to 3")]) }}
+            {{ edits("settings.thorough_settings.mismatches", "Wildcards, up to", [("0", "off"), ("1", "1"), ("1 2", "2"), ("1 2 3", "3")], "Match the excluding set with this many wildcard positions. Each level from 1 up gets its own column") }}
             {{ num("settings.thorough_settings.flank", "Within ends (nt)", "1", 0, max=30) }}
             {{ num("settings.thorough_settings.centre", "Within centre (nt)", "1", 0, max=30) }}
           </div>
