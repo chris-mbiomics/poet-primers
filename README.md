@@ -58,8 +58,8 @@ page. You don't need to install Python or anything else.
 
 Double-clicking opens POET in its own window. The same file also works as
 the [command line](#command-line) tool when you give it a command, for example
-`./poet-primers-2.3.1-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
-`poet-primers-2.3.1-windows-x64.exe serve --open` to use your browser instead.
+`./poet-primers-2.3.2-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
+`poet-primers-2.3.2-windows-x64.exe serve --open` to use your browser instead.
 
 ### Install with Python
 
@@ -723,6 +723,9 @@ The build bundles MAFFT for the OligoN-Design tab (`packaging/mafft.py`):
 on Linux from the Miniforge environment (or `POET_MAFFT_PREFIX`, or the
 system's), on macOS and Windows the official MAFFT 7.526 packages, downloaded
 and checked against pinned checksums. Bioconda has no MAFFT for those two.
+In a conda build the spec takes OpenSSL from the environment (its Python
+needs it) but the graphics, font and X libraries from the host, and the AppImage
+reads the host's CA certificates at run time.
 
 This writes `dist/poet-primers-<version>-x86_64.AppImage` on Linux (the AppImage
 bundles Qt WebEngine, and appimagetool is downloaded on first use),

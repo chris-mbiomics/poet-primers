@@ -55,6 +55,26 @@ def test_missing_pywebview(
     assert "poet-primers[desktop]" in capsys.readouterr().err
 
 
+def test_broken_pywebview_dependency(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failing import inside pywebview is reported as such, not as "install pywebview"."""
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "webview":
+            raise ImportError("libssl.so.3: version `OPENSSL_3.3.0' not found", name="_ssl")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    assert desktop.run_window(0) == 1
+    err = capsys.readouterr().err
+    assert "OPENSSL_3.3.0" in err
+    assert "poet-primers[desktop]" not in err
+
+
 class FakeWindow:
     def __init__(self, result: Any) -> None:
         self.result = result

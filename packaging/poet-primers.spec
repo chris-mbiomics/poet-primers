@@ -125,7 +125,22 @@ if not (IS_WIN or IS_MAC):
         name = entry[0].replace("\\", "/").rsplit("/", 1)[-1]
         return str(entry[1]).startswith(_CONDA_LIB) and name.startswith(_HOST_STACK)
 
-    a.binaries = [e for e in a.binaries if _keep(e) and not _from_conda_host_stack(e)]
+    # OpenSSL goes the other way: conda's Python extensions (_ssl, _hashlib) need conda's
+    # libssl/libcrypto (newer symbol versions than e.g. Ubuntu 22.04's OpenSSL 3.0). The
+    # Qt hook collects libssl.so.3/libcrypto.so.3 for QtNetwork from the *system* library
+    # path, and that copy wins, so `import ssl` failed in the frozen app (and with it
+    # pywebview: "the desktop window needs pywebview"). QtNetwork works with either.
+    def _conda_openssl(entry):
+        name = entry[0].replace("\\", "/").rsplit("/", 1)[-1]
+        if _IS_CONDA and entry[2] == "BINARY" and name.startswith(("libssl.so", "libcrypto.so")):
+            conda_copy = Path(_CONDA_LIB) / name
+            if conda_copy.is_file():
+                return (entry[0], str(conda_copy), entry[2])
+        return entry
+
+    a.binaries = [
+        _conda_openssl(e) for e in a.binaries if _keep(e) and not _from_conda_host_stack(e)
+    ]
     a.datas = [e for e in a.datas if _keep(e)]
 
     # PyInstaller adds versioned-name symlinks (libfoo.so.1 -> libfoo.so.1.2.3); drop those

@@ -3,6 +3,19 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.2] - 2026-12-10
+
+### Fixed
+
+- The Linux AppImage opens its window again. It has been built in the Miniforge
+  environment since 2.3.0, and PyInstaller bundled the system's OpenSSL in
+  place of conda's, which Python's `ssl` module needs; pywebview failed to
+  load and POET reported "the desktop window needs pywebview". The AppImage
+  now also uses the host's CA certificates for HTTPS (Ensembl), and the build
+  fails if a bundled Python extension cannot load its libraries.
+- When pywebview is installed but fails to load, the error now names the
+  real cause instead of asking to install it.
+
 ## [2.3.1] - 2026-12-10
 
 ### Fixed
@@ -147,6 +160,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.3.2]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.1
 [2.3.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.1...v2.2.0

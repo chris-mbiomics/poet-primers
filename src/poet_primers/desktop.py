@@ -135,8 +135,11 @@ def run_window(port: int, reference_dbs: Sequence[str] = ()) -> int:
     """Serve the app on ``127.0.0.1:port`` and show it in a desktop window until closed."""
     try:
         import webview
-    except ImportError:
-        print(f"Error: the desktop window needs pywebview; {INSTALL_HINT}", file=sys.stderr)
+    except ImportError as exc:
+        if exc.name == "webview":
+            print(f"Error: the desktop window needs pywebview; {INSTALL_HINT}", file=sys.stderr)
+        else:  # pywebview is installed, but something it imports is broken
+            print(f"Error: pywebview could not be loaded: {exc}", file=sys.stderr)
         return 1
     from werkzeug.serving import make_server
 
