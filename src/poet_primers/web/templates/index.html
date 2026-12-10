@@ -520,10 +520,10 @@
       <fieldset class="card">
         <legend>Oligos</legend>
         <div class="grid">
-          <label class="field" title="e.g. 18 20 (both lengths) or 18-22 (every length in between)">
+          <label class="field" title="Lengths and ranges separated by commas, like page ranges: e.g. 18,19,21-23">
             <span>Length (nt)</span>
             <input type="text" data-path="settings.find.lengths" spellcheck="false" autocomplete="off" required
-              pattern="\s*\d{1,3}(\s*(-|,|\s)\s*\d{1,3})*\s*" placeholder="18 20">
+              pattern="\s*\d{1,3}(\s*-\s*\d{1,3})?(\s*,\s*\d{1,3}(\s*-\s*\d{1,3})?)*\s*" placeholder="18,19,21-23">
           </label>
           {{ share("settings.find.min_target", "settings.find.min_target_absolute", "In target, at least", min_count=1) }}
           {{ share("settings.find.max_excluding", "settings.find.max_excluding_absolute", "In excluded, at most") }}

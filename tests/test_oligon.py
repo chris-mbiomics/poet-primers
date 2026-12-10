@@ -111,6 +111,8 @@ def test_parse_lengths() -> None:
     assert parse_lengths("18 20") == [18, 20]
     assert parse_lengths("18-20") == [18, 19, 20]
     assert parse_lengths("20-18") == [20, 19, 18]
+    assert parse_lengths("18,19,21-23") == [18, 19, 21, 22, 23]
+    assert parse_lengths(" 18 , 21 - 22 ") == [18, 21, 22]
     with pytest.raises(ValueError, match="Invalid"):
         parse_lengths("x")
 

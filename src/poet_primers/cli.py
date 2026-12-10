@@ -170,7 +170,10 @@ def _add_oligon_parser(commands: argparse._SubParsersAction[argparse.ArgumentPar
         help="add a reference database for --database",
     )  # fmt: skip
     og.add_argument("-o", "--output", default="oligoN", help="output prefix (default: %(default)s)")
-    og.add_argument("-l", "--lengths", default="18 20", help="oligo lengths (default: '18 20')")
+    og.add_argument(
+        "-l", "--lengths", default="18,20",
+        help="oligo lengths, e.g. 18,19,21-23 (default: %(default)s)",
+    )  # fmt: skip
     og.add_argument(
         "-m", "--minimum", default="0.8",
         help="minimum presence in the target: fraction, or a whole number of sequences "

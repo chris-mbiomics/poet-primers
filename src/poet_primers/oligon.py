@@ -31,6 +31,7 @@ Deviations from the scripts are listed in README.md ("OligoN-Design details").
 
 from __future__ import annotations
 
+import re
 import time
 from bisect import bisect_right
 from collections import Counter
@@ -182,10 +183,15 @@ def taxon_counts(records: Iterable[Record]) -> tuple[TaxonCount, ...]:
 
 
 def parse_lengths(text: str) -> list[int]:
-    """findOligo's ``getNumersFromArgs``: ``"18 20"``, ``"18-22"`` or ``"22-18"`` (descending)."""
+    """findOligo's ``getNumersFromArgs``, written like printer page ranges.
+
+    ``"18,19,21-23"`` gives ``[18, 19, 21, 22, 23]``; a decreasing range such
+    as ``"22-18"`` is expanded in descending order. Whitespace also separates
+    entries (``"18 20"``, as on findOligo's command line).
+    """
     out: list[int] = []
     try:
-        for token in text.replace(",", " ").split():
+        for token in re.sub(r"\s*-\s*", "-", text).replace(",", " ").split():
             if "-" in token:
                 first, last = (int(x) for x in token.split("-", 1))
                 step = 1 if first <= last else -1
@@ -193,7 +199,7 @@ def parse_lengths(text: str) -> list[int]:
             else:
                 out.append(int(token))
     except ValueError as exc:
-        raise ValueError(f"Invalid list of numbers {text!r}; use e.g. '18 20' or '18-22'") from exc
+        raise ValueError(f"Invalid list of numbers {text!r}; use e.g. '18,20' or '18-22'") from exc
     return out
 
 
@@ -220,15 +226,15 @@ def _check_order(label: str, low: float | None, high: float | None) -> None:
 class FindSettings:
     """``findOligo`` options.
 
-    ``lengths``: e.g. ``"18 20"`` or ``"22-18"`` (a decreasing range drops
-    k-mers nested in longer hits). ``min_target``/``max_excluding``: fraction
+    ``lengths``: e.g. ``"18,20"``, ``"18,19,21-23"`` or ``"22-18"`` (a
+    decreasing range drops k-mers nested in longer hits). ``min_target``/``max_excluding``: fraction
     of sequences, or a number of sequences with ``*_absolute``.
     ``mismatches``: substitution counts to report (``"0"`` for none).
     ``flank``/``centre``: also count hits whose mismatches all lie within
     that many terminal/central bases (a fraction of the length below 1).
     """
 
-    lengths: str = "18 20"
+    lengths: str = "18,20"
     min_target: float = 0.8
     min_target_absolute: bool = False
     max_excluding: float = 0.01

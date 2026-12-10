@@ -1919,6 +1919,10 @@
   ];
   const OLIGON_ROW_LIMIT = 1000;
 
+  // "18 20" (older saved forms) or "18 , 21 - 23" -> "18,20" / "18,21-23".
+  const canonicalLengths = (text) =>
+    text.trim().replace(/\s*-\s*/g, "-").split(/[\s,]+/).filter(Boolean).join(",");
+
   function fastaCount(text) {
     let n = 0;
     for (const line of text.split(/\r?\n/)) if (line.startsWith(">")) n++;
@@ -1975,6 +1979,9 @@
     fillForm(form, initial);
     const saved = storageGet(OLIGON_KEY);
     if (saved && typeof saved === "object") fillForm(form, saved);
+    const lengthsField = field(panel, "settings.find.lengths");
+    lengthsField.value = canonicalLengths(lengthsField.value);
+    lengthsField.addEventListener("change", () => (lengthsField.value = canonicalLengths(lengthsField.value)));
     setSourceKind(saved?.kind === "fasta" ? "fasta" : "database");
     updateCounts();
     form.addEventListener("input", save);
