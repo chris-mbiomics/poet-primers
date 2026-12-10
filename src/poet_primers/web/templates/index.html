@@ -478,13 +478,10 @@
           <label><input type="radio" name="oligon-source" value="fasta"><span>FASTA files</span></label>
         </div>
         <div data-role="source-database">
-          <div class="row">
-            <label class="field grow">
-              <span>Database</span>
-              <select data-path="source.database" data-role="database"></select>
-            </label>
-            <button type="button" class="btn ghost small align-end" data-action="open-database" hidden title="Add a FASTA file from this computer">Open…</button>
-          </div>
+          <label class="field">
+            <span>Database</span>
+            <select data-path="source.database" data-role="database"></select>
+          </label>
           <p class="help" data-role="database-help" hidden></p>
           <div class="grid two">
             <label class="field" title="Sequences whose header contains this text; separate several with commas">
@@ -766,6 +763,16 @@
         </div>
         <div class="checks">{{ check("cpg.cpgplot", "Emulate EMBOSS cpgplot", "Reproduce cpgplot's slightly inflated averages") }}</div>
       </fieldset>
+      <fieldset class="card">
+        <legend>Reference databases</legend>
+        <p class="help">FASTA files for the OligoN-Design tab, read directly from disk. Removing one only takes it off this list; the file is kept.</p>
+        <div class="db-list" data-role="db-list"></div>
+        <p class="help" data-role="db-config"></p>
+        <div class="row">
+          <button type="button" class="btn small" data-action="add-database">Add database…</button>
+          <span class="status" data-role="db-status"></span>
+        </div>
+      </fieldset>
       <div class="row">
         <button type="button" class="btn ghost" data-action="reset-prefs">Restore defaults</button>
         <span class="status" data-role="status"></span>
@@ -800,6 +807,25 @@
     <div data-role="ensembl-gene"></div>
     <div class="row end">
       <button value="cancel" class="btn ghost">Close</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="database-dialog" aria-labelledby="database-title">
+  <form method="dialog" class="dialog-body" novalidate>
+    <h2 id="database-title">Add reference database</h2>
+    <p class="help">A FASTA file on this computer. POET reads it from disk each time, so it is not copied; it is listed in <code data-role="db-config-path">databases.ini</code>.</p>
+    <div class="row path-row">
+      <label class="field grow"><span>FASTA file</span>
+        <input type="text" name="path" spellcheck="false" autocomplete="off" placeholder="/path/to/database.fasta"></label>
+      <button type="button" class="btn ghost small align-end" data-action="browse-database" hidden>Browse…</button>
+    </div>
+    <label class="field"><span>Name</span>
+      <input type="text" name="name" spellcheck="false" autocomplete="off" maxlength="100" placeholder="file name"></label>
+    <span class="status" data-role="database-status"></span>
+    <div class="row end">
+      <button type="button" class="btn ghost" data-action="cancel-database">Cancel</button>
+      <button type="submit" value="add" class="btn primary" data-action="confirm-add-database">Add</button>
     </div>
   </form>
 </dialog>

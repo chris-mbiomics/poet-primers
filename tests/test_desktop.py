@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from poet_primers import cli, desktop
-from poet_primers.refdb import Registry
 
 
 @pytest.fixture
@@ -110,17 +109,15 @@ class FakeOpenWindow:
         return self.result
 
 
-def test_open_database_registers_path(tmp_path: Path) -> None:
+def test_choose_fasta_returns_path(tmp_path: Path) -> None:
     fasta = tmp_path / "ref.fasta"
-    fasta.write_text(">a\nACGT\n")
-    registry = Registry(config=tmp_path / "none.ini", environ="")
-    api = desktop._Api(types.SimpleNamespace(OPEN_DIALOG="open"), registry)
+    api = desktop._Api(types.SimpleNamespace(OPEN_DIALOG="open"))
+    assert api.choose_fasta() is None  # no window yet
     api._window = FakeOpenWindow((str(fasta),))
-    assert api.open_database() == {"name": "ref.fasta", "path": str(fasta.resolve())}
+    assert api.choose_fasta() == str(fasta)
     assert api._window.kinds == ["open"]
-    assert [d.name for d in registry.databases()] == ["ref.fasta"]
     api._window = FakeOpenWindow(None)
-    assert api.open_database() is None
+    assert api.choose_fasta() is None
 
 
 def test_run_window_lifecycle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

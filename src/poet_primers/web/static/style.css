@@ -619,3 +619,11 @@ button.dx-base:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .with-unit { display: flex; gap: 4px; }
 .with-unit input { flex: 1; min-width: 0; }
 .with-unit select { flex: 0 0 auto; width: auto; }
+
+/* Reference databases (Preferences) */
+.db-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.db-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.db-table tr:last-child td { border-bottom: 0; }
+.db-table .db-name { width: 30%; font-weight: 550; overflow-wrap: anywhere; }
+.db-table .db-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.db-table .db-action { width: 7.5em; padding-right: 0; text-align: right; }

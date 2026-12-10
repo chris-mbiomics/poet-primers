@@ -3,6 +3,22 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- OligoN-Design: *Add database…* below a separator in the *Database* list adds
+  a FASTA file to `databases.ini`; *Preferences* lists the reference databases
+  and adds or removes them (the file is kept, and comments and other lines in
+  `databases.ini` are preserved). Only clients on the computer running POET
+  may change the list.
+
+### Changed
+
+- The desktop app's *Open…* button, which added a database for the current
+  session only, is replaced by *Add database…* (with a *Browse…* file picker),
+  which keeps it.
+
 ## [2.3.2] - 2026-12-10
 
 ### Fixed
