@@ -1929,6 +1929,142 @@
     return n;
   }
 
+  // ------------------------------------------------------ reference databases
+
+  // The databases listed by the server, shared by the OligoN-Design tab and Preferences.
+  const refdbs = {
+    info: null,
+    listeners: [],
+    subscribe(fn) {
+      this.listeners.push(fn);
+      if (this.info) fn(this.info);
+    },
+    set(info) {
+      this.info = info;
+      for (const fn of this.listeners) fn(info);
+    },
+    async load() {
+      this.set(await api("/oligon/databases"));
+    },
+  };
+
+  // Default database name for a path (as the server picks it: the file name without extension).
+  const fileStem = (path) => (path.trim().split(/[\\/]/).pop() || "").replace(/(.)\.[^.]*$/, "$1");
+
+  // The "Add reference database" dialog; addDatabase() resolves to the new name, or null.
+  let addDatabase = async () => null;
+  function initDatabaseDialog() {
+    const dialog = $("#database-dialog");
+    const form = $("form", dialog);
+    const pathInput = $("input[name=path]", dialog);
+    const nameInput = $("input[name=name]", dialog);
+    const browse = $('[data-action="browse-database"]', dialog);
+    const submit = $('[data-action="confirm-add-database"]', dialog);
+    const status = (msg, kind = "") => {
+      $('[data-role="database-status"]', dialog).innerHTML = msg ? `<p class="msg ${kind}">${escapeHtml(msg)}</p>` : "";
+    };
+    let resolve = null;
+    const finish = (name) => {
+      const r = resolve;
+      resolve = null;
+      if (r) r(name);
+    };
+    const showBrowse = () => (browse.hidden = !window.pywebview?.api?.choose_fasta);
+    showBrowse();
+    window.addEventListener("pywebviewready", showBrowse);
+    const updatePlaceholder = () => (nameInput.placeholder = fileStem(pathInput.value) || "file name");
+    pathInput.addEventListener("input", updatePlaceholder);
+    browse.addEventListener("click", async () => {
+      const chosen = await window.pywebview?.api?.choose_fasta?.();
+      if (chosen) {
+        pathInput.value = chosen;
+        updatePlaceholder();
+        nameInput.focus();
+      }
+    });
+    $('[data-action="cancel-database"]', dialog).addEventListener("click", () => dialog.close());
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      status("Checking the file…", "busy");
+      try {
+        const info = await api("/oligon/databases", { path: pathInput.value, name: nameInput.value.trim() });
+        refdbs.set(info);
+        status("");
+        finish(info.added);
+        dialog.close();
+      } catch (err) {
+        status(err.message, "error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    dialog.addEventListener("close", () => finish(null));
+
+    addDatabase = () => {
+      finish(null);
+      form.reset();
+      updatePlaceholder();
+      status("");
+      $('[data-role="db-config-path"]', dialog).textContent = refdbs.info?.config ?? "databases.ini";
+      dialog.showModal();
+      pathInput.focus();
+      return new Promise((r) => (resolve = r));
+    };
+  }
+
+  function initDatabasePrefs() {
+    const panel = $("#tab-prefs");
+    const list = $('[data-role="db-list"]', panel);
+    const config = $('[data-role="db-config"]', panel);
+    const add = $('[data-action="add-database"]', panel);
+    const status = (msg, kind = "") => {
+      $('[data-role="db-status"]', panel).innerHTML = msg ? `<p class="msg ${kind}">${escapeHtml(msg)}</p>` : "";
+    };
+    const SOURCES = { environment: "POET_REFERENCE_DBS", "command line": "--reference-db" };
+
+    refdbs.subscribe((info) => {
+      list.innerHTML = info.databases.length
+        ? `<table class="db-table"><tbody>${info.databases
+            .map(
+              (d) => `<tr>
+                <td class="db-name">${escapeHtml(d.name)}</td>
+                <td class="db-path muted" title="${escapeHtml(d.path)}">${escapeHtml(d.path)}</td>
+                <td class="db-action">${
+                  d.source === "config"
+                    ? info.editable
+                      ? `<button type="button" class="btn ghost small" data-remove="${escapeHtml(d.name)}">Remove</button>`
+                      : ""
+                    : `<span class="badge" title="Set by ${escapeHtml(d.source)}; not stored in databases.ini">${escapeHtml(SOURCES[d.source] ?? d.source)}</span>`
+                }</td></tr>`,
+            )
+            .join("")}</tbody></table>`
+        : '<p class="muted">No databases yet.</p>';
+      config.innerHTML = info.editable
+        ? `Stored in <code>${escapeHtml(info.config)}</code>.`
+        : `Databases can only be added or removed on the computer running POET (in <code>${escapeHtml(info.config)}</code>).`;
+      add.hidden = !info.editable;
+    });
+
+    list.addEventListener("click", async (e) => {
+      const button = e.target instanceof Element && e.target.closest("[data-remove]");
+      if (!button) return;
+      const name = button.dataset.remove;
+      button.disabled = true;
+      try {
+        refdbs.set(await api(`/oligon/databases/${encodeURIComponent(name)}`, null, { method: "DELETE" }));
+        status(`Removed ${name} (the file is kept)`);
+      } catch (err) {
+        status(err.message, "error");
+        button.disabled = false;
+      }
+    });
+    add.addEventListener("click", async () => {
+      const name = await addDatabase();
+      if (name) status(`Added ${name}`);
+    });
+  }
+
   function initOligon() {
     const panel = $("#tab-oligon");
     const form = $("form", panel);
@@ -1945,10 +2081,10 @@
     const tableWrap = $('[data-role="table-wrap"]', panel);
     const table = $('[data-role="table"]', panel);
     const box = $('[data-role="details"]', panel);
-    const openDb = $('[data-action="open-database"]', panel);
     const maps = {};
     let result = null; // { data, columns, rows, sort, selected, map, gene, name }
     let databases = [];
+    let taxaTimer, taxaFor = null;
 
     const sourceKind = () => $('input[name="oligon-source"]:checked', panel).value;
     const setSourceKind = (kind) => {
@@ -1995,28 +2131,38 @@
       save();
     });
 
-    async function loadDatabases(select) {
-      try {
-        const info = await api("/oligon/databases");
-        databases = info.databases;
-        const current = select ?? dbSelect.value ?? saved?.source?.database;
-        dbSelect.innerHTML = databases.length
-          ? databases.map((d) => `<option value="${escapeHtml(d.name)}" title="${escapeHtml(d.path)}">${escapeHtml(d.name)}</option>`).join("")
-          : '<option value="">(no databases configured)</option>';
-        const wanted = current || saved?.source?.database;
-        if (wanted && databases.some((d) => d.name === wanted)) dbSelect.value = wanted;
-        dbHelp.hidden = databases.length > 0;
-        dbHelp.innerHTML = `No databases yet: add <code>Name = /path/file.fasta</code> lines to <code>${escapeHtml(info.config)}</code>.`;
-        openDb.title = `Add a FASTA file from this computer (or list it in ${info.config})`;
-        mafftStatus.hidden = info.mafft.available;
-        mafftStatus.textContent = "MAFFT not found: accessibility is approximate.";
-        refreshTaxa();
-      } catch (err) {
-        dbHelp.textContent = err.message;
+    // The select lists the databases, then (below a separator) "Add database…".
+    const addChosen = () => dbSelect.selectedOptions[0]?.hasAttribute("data-add") ?? false;
+    let dbValue = saved?.source?.database ?? "";
+    let rendered = null;
+    refdbs.subscribe((info) => {
+      databases = info.databases;
+      const options = databases.length
+        ? databases.map((d) => `<option value="${escapeHtml(d.name)}" title="${escapeHtml(d.path)}">${escapeHtml(d.name)}</option>`).join("")
+        : '<option value="">(no databases configured)</option>';
+      dbSelect.innerHTML = options + (info.editable ? '<hr><option value="" data-add>Add database…</option>' : "");
+      if (info.editable && !$("hr", dbSelect)) {
+        // Browsers without <hr> in <select>: a disabled line instead.
+        const line = new Option("──────────", "", false, false);
+        line.disabled = true;
+        dbSelect.insertBefore(line, dbSelect.lastElementChild);
       }
-    }
+      if (dbValue && databases.some((d) => d.name === dbValue)) dbSelect.value = dbValue;
+      else dbSelect.value = databases[0]?.name ?? "";
+      dbValue = dbSelect.value;
+      dbHelp.hidden = databases.length > 0;
+      dbHelp.innerHTML = info.editable
+        ? "No databases yet: choose <em>Add database…</em> above, or add them in Preferences."
+        : `No databases yet: add <code>Name = /path/file.fasta</code> lines to <code>${escapeHtml(info.config)}</code>.`;
+      mafftStatus.hidden = info.mafft.available;
+      mafftStatus.textContent = "MAFFT not found: accessibility is approximate.";
+      if (dbValue !== rendered) {
+        rendered = dbValue;
+        taxaFor = null;
+        refreshTaxa();
+      }
+    });
 
-    let taxaTimer, taxaFor = null;
     async function refreshTaxa() {
       const database = dbSelect.value;
       if (!database) {
@@ -2041,24 +2187,32 @@
         selection.textContent = err.message;
       }
     }
-    dbSelect.addEventListener("change", () => ((taxaFor = null), refreshTaxa()));
+    dbSelect.addEventListener("change", async () => {
+      if (!addChosen()) {
+        dbValue = rendered = dbSelect.value;
+        taxaFor = null;
+        refreshTaxa();
+        return;
+      }
+      dbSelect.value = dbValue; // before the form's change handler saves it
+      const name = await addDatabase();
+      if (name && databases.some((d) => d.name === name)) {
+        dbSelect.value = dbValue = rendered = name;
+        save();
+        taxaFor = null;
+        refreshTaxa();
+      }
+    });
     for (const path of ["source.patterns", "source.excluding_patterns"]) {
       field(panel, path).addEventListener("input", () => {
         clearTimeout(taxaTimer);
         taxaTimer = setTimeout(refreshTaxa, 300);
       });
     }
-    if (window.pywebview || "pywebview" in window) openDb.hidden = false;
-    window.addEventListener("pywebviewready", () => (openDb.hidden = !window.pywebview?.api?.open_database));
-    openDb.addEventListener("click", async () => {
-      if (!window.pywebview?.api?.open_database) return;
-      const chosen = await window.pywebview.api.open_database();
-      if (chosen) {
-        await loadDatabases(chosen.name);
-        save();
-      }
+    refdbs.load().catch((err) => {
+      dbHelp.hidden = false;
+      dbHelp.textContent = err.message;
     });
-    loadDatabases();
 
     // --------------------------------------------------------------- run
 
@@ -2087,13 +2241,11 @@
       const { data } = result;
       const ranked = data.candidates.filter((c) => c.rank != null).length;
       const time = data.timings.reduce((s, [, t]) => s + t, 0);
-      const access = data.access_method === "mafft" ? "MAFFT" : data.access_method === "approximate" ? "approximate" : "—";
       summary.innerHTML = `${data.warnings.map((w) => `<p class="msg warn">${escapeHtml(w)}</p>`).join("")}
         <div class="tiles">
         ${tile("Target", data.target_sequences.toLocaleString(), "sequences")}
         ${tile("Excluding", data.excluding_sequences.toLocaleString(), "sequences")}
         ${tile("Candidates", data.candidates.length.toLocaleString(), ranked !== data.candidates.length ? `${ranked.toLocaleString()} ranked` : "all ranked")}
-        ${tile("Accessibility", access, data.mafft ? escapeHtml(data.mafft) : "")}
         ${tile("Time", `${time.toFixed(1)} s`, data.timings.map(([k, t]) => `${k} ${t.toFixed(1)} s`).join(" · "))}
       </div>`;
       summary.hidden = false;
@@ -2646,6 +2798,8 @@
     }
     state.prefs = loadPrefs();
     initPrefs();
+    initDatabaseDialog();
+    initDatabasePrefs();
     $$(".panel[data-mode]").forEach((panel) => {
       if (["pcr", "bisulphite", "qpcr", "sequencing"].includes(panel.dataset.mode)) initDesignPanel(panel);
     });

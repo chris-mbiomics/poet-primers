@@ -334,10 +334,14 @@ among others, the binding site of the published genus probe Bif164
 (E. coli position 164) in about 10 s.
 
 **Reference databases** are FASTA files on your computer that POET reads
-directly from disk, so even large databases need no upload. List them in
-`databases.ini` in POET's configuration folder
+directly from disk, so even large databases need no upload. Choose
+*Add database…* at the bottom of the *Database* list (or in *Preferences*,
+which also removes them; the files themselves are kept), give the file's path
+(in the desktop app, *Browse…* picks it) and optionally a name. They are
+stored in `databases.ini` in POET's configuration folder
 (`~/.config/poet-primers/` on Linux, `%APPDATA%\poet-primers\` on Windows,
-`~/Library/Application Support/poet-primers/` on macOS):
+`~/Library/Application Support/poet-primers/` on macOS), which can also be
+edited by hand:
 
 ```ini
 [databases]
@@ -346,9 +350,10 @@ HSI 16S + Zymo mock = /path/to/refDB.fasta
 ```
 
 They can also be given with `poet-primers serve --reference-db NAME=PATH`
-or the `POET_REFERENCE_DBS` environment variable, and in the desktop app
-*Open database…* picks a file for the current session. The web interface
-only ever accepts database names from this list, never file paths.
+or the `POET_REFERENCE_DBS` environment variable (these are listed but not
+stored). Databases can be added or removed only from the computer running
+POET: when `serve --host` lets other computers connect, they can only choose
+among the listed names and never send a file path.
 
 This is a port of OligoN-Design by Sandin et al. (2026); see
 [OligoN-Design details](#oligon-design-details).

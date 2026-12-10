@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
 
-from flask import Response, current_app, jsonify
+from flask import Response, current_app, jsonify, request
 
 from .. import oligon_access
 from ..oligon import (
@@ -49,6 +49,14 @@ class OligoNRequest:
 @dataclass(frozen=True)
 class TaxaRequest:
     source: OligoNSource = field(default_factory=OligoNSource)
+
+
+@dataclass(frozen=True)
+class AddDatabaseRequest:
+    """A FASTA file on the server's computer; ``name`` defaults to the file's stem."""
+
+    path: str = ""
+    name: str = ""
 
 
 def _registry() -> Registry:
@@ -101,18 +109,72 @@ def _mafft_info() -> dict[str, Any]:
     return {"available": True, "source": mafft.source, "version": mafft.version()}
 
 
+def _local_client() -> bool:
+    """True for requests from this computer.
+
+    Only those may add databases, since adding takes a file path: clients of
+    ``serve --host`` on other computers can only choose among the listed names.
+    Cross-site pages cannot post here either: the API reads only
+    ``application/json`` bodies, which browsers send cross-origin only after a
+    CORS preflight that this server never answers.
+    """
+    addr = request.remote_addr or ""
+    return addr == "::1" or addr.startswith("127.") or addr.startswith("::ffff:127.")
+
+
+def _require_local() -> None:
+    if not _local_client():
+        raise ApiError("Databases can only be added or removed on the computer running POET", 403)
+
+
+def _database_listing(**extra: Any) -> Response:
+    registry = _registry()
+    return jsonify(
+        databases=[
+            {"name": d.name, "path": d.path, "source": d.source} for d in registry.databases()
+        ],
+        config=str(registry.config),
+        editable=_local_client(),
+        mafft=_mafft_info(),
+        **extra,
+    )
+
+
 @api.get("/oligon/databases")
 def oligon_databases() -> Response:
     """Configured reference databases and the MAFFT POET will use."""
-    from ..refdb import config_file
+    return _database_listing()
 
-    return jsonify(
-        databases=[
-            {"name": d.name, "path": d.path, "source": d.source} for d in _registry().databases()
-        ],
-        config=str(config_file()),
-        mafft=_mafft_info(),
-    )
+
+@api.post("/oligon/databases")
+def oligon_add_database() -> Response:
+    """Add a FASTA file to ``databases.ini``; answers with the new listing."""
+    _require_local()
+    req = build(AddDatabaseRequest, _payload())
+    try:
+        db = _registry().add(req.name, req.path)
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    return _database_listing(added=db.name)
+
+
+@api.delete("/oligon/databases/<path:name>")
+def oligon_remove_database(name: str) -> Response:
+    """Remove a database from ``databases.ini`` (the file itself is kept)."""
+    _require_local()
+    registry = _registry()
+    try:
+        registry.remove(name)
+    except KeyError:
+        source = next((d.source for d in registry.databases() if d.name == name), None)
+        if source is None:
+            raise ApiError(f"Unknown reference database {name!r}", 404) from None
+        raise ApiError(
+            f"{name!r} is set by the {source}, not in {registry.config}; remove it there"
+        ) from None
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    return _database_listing()
 
 
 @api.post("/oligon/taxa")

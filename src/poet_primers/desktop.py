@@ -83,17 +83,13 @@ def _patch_qt_permissions() -> None:
 class _Api:
     """Methods exposed to the page as ``window.pywebview.api``."""
 
-    def __init__(self, webview: Any, registry: Registry | None = None) -> None:
+    def __init__(self, webview: Any) -> None:
         self._webview = webview
         self._window: Any = None
-        self._registry = registry
 
-    def open_database(self) -> dict[str, str] | None:
-        """Pick a FASTA file and register it as a reference database for this session.
-
-        The server reads it from disk; its contents never pass through the page.
-        """
-        if self._window is None or self._registry is None:
+    def choose_fasta(self) -> str | None:
+        """Pick a FASTA file for the Add database dialog; its path, or None if cancelled."""
+        if self._window is None:
             return None
         dialogs = getattr(self._webview, "FileDialog", None)  # pywebview >= 5.4
         kind = dialogs.OPEN if dialogs is not None else self._webview.OPEN_DIALOG
@@ -103,9 +99,7 @@ class _Api:
         )
         if not chosen:
             return None
-        path = chosen if isinstance(chosen, str) else chosen[0]
-        db = self._registry.add_session(path)
-        return {"name": db.name, "path": db.path}
+        return str(chosen if isinstance(chosen, str) else chosen[0])
 
     def save_file(self, filename: str, text: str) -> bool:
         """Ask where to save ``text`` (suggesting ``filename``); False if cancelled."""
@@ -145,8 +139,7 @@ def run_window(port: int, reference_dbs: Sequence[str] = ()) -> int:
 
     from .web import create_app
 
-    registry = Registry(reference_dbs)
-    app = create_app({"REFERENCE_DBS": registry})
+    app = create_app({"REFERENCE_DBS": Registry(reference_dbs)})
     logging.getLogger("werkzeug").setLevel(logging.WARNING)  # no per-request log lines
     if port == 0 or _port_free(port):
         server = make_server("127.0.0.1", port, app, threaded=True)
@@ -160,7 +153,7 @@ def run_window(port: int, reference_dbs: Sequence[str] = ()) -> int:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        api = _Api(webview, registry)
+        api = _Api(webview)
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
         api._window = webview.create_window(
             "Primer & Oligo Evaluation Toolkit",

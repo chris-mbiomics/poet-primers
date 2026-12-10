@@ -481,6 +481,38 @@ def test_oligon_databases_and_taxa(oligon_client: FlaskClient) -> None:
     assert {"rank": 1, "name": "Target", "sequences": 6} in data["taxa"]
 
 
+def test_oligon_add_remove_database(oligon_client: FlaskClient, tmp_path: Any) -> None:
+    fasta = tmp_path / "more.fasta"
+    fasta.write_text(">x Bacteria;Y\nACGTACGT\n")
+    status, data = post(oligon_client, "/oligon/databases", {"path": str(fasta)})
+    assert status == 200, data
+    assert data["added"] == "more" and data["editable"]
+    assert [d["name"] for d in data["databases"]] == ["Test DB", "more"]
+    assert "more = " in (tmp_path / "databases.ini").read_text()
+    status, data = post(oligon_client, "/oligon/databases", {"path": str(fasta), "name": "B"})
+    assert status == 400 and "already listed" in data["error"]
+
+    response = oligon_client.delete("/api/oligon/databases/more")
+    assert response.status_code == 200
+    assert [d["name"] for d in response.get_json()["databases"]] == ["Test DB"]
+    assert oligon_client.delete("/api/oligon/databases/more").status_code == 404
+
+
+def test_oligon_databases_read_only_for_remote_clients(
+    oligon_client: FlaskClient, tmp_path: Any
+) -> None:
+    remote = {"REMOTE_ADDR": "192.0.2.7"}
+    data = oligon_client.get("/api/oligon/databases", environ_base=remote).get_json()
+    assert data["editable"] is False
+    response = oligon_client.post(
+        "/api/oligon/databases", json={"path": str(tmp_path / "ref.fasta")}, environ_base=remote
+    )
+    assert response.status_code == 403
+    response = oligon_client.delete("/api/oligon/databases/Test DB", environ_base=remote)
+    assert response.status_code == 403
+    assert "Test DB" in (tmp_path / "databases.ini").read_text()
+
+
 def test_oligon_design_from_database(oligon_client: FlaskClient) -> None:
     body = {
         "source": {"database": "Test DB", "patterns": ["Genus_a"]},

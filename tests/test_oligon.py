@@ -461,10 +461,65 @@ def test_registry(tmp_path: Path) -> None:
         reg.load("missing")
     with pytest.raises(ValueError, match="cannot read"):
         reg.load("Other")
-    added = reg.add_session(str(fasta))
-    assert added.name == "db.fasta" and reg.get("db.fasta").source == "session"
     assert parse_spec("x=/a/b.fa") == ("x", "/a/b.fa")
     assert parse_spec("/a/b.fa") == ("b", "/a/b.fa")
+
+
+def test_registry_add_remove_keeps_other_lines(tmp_path: Path) -> None:
+    fasta = tmp_path / "db.fasta"
+    fasta.write_text("\n>a Bacteria;X\nACGT\n")
+    other = tmp_path / "other.fa"
+    other.write_text(">b\nGG\n")
+    config = tmp_path / "databases.ini"
+    original = (
+        "# my databases\n[general]\nx = 1\n\n[databases]\n"
+        "Old = /old.fasta\n  continued\n; keep me\n\n[later]\ny = 2"
+    )
+    config.write_text(original)
+    reg = Registry(config=config, environ="")
+    added = reg.add("", str(fasta))
+    assert (added.name, added.source) == ("db", "config")
+    assert reg.add("Other DB", str(other)).path == str(other.resolve())
+    assert [d.name for d in reg.databases()] == ["Old", "db", "Other DB"]
+    text = config.read_text()
+    assert text.startswith("# my databases\n[general]\nx = 1\n")
+    assert f"; keep me\ndb = {fasta}\nOther DB = {other}\n\n[later]\ny = 2\n" in text
+    reg.remove("Old")
+    assert "Old" not in config.read_text() and "continued" not in config.read_text()
+    assert "; keep me" in config.read_text()
+    reg.remove("db")
+    reg.remove("Other DB")
+    assert reg.databases() == []
+    with pytest.raises(KeyError):
+        reg.remove("Other DB")
+
+
+def test_registry_add_creates_config_and_validates(tmp_path: Path) -> None:
+    fasta = tmp_path / "ref.fasta"
+    fasta.write_text(">a\nACGT\n")
+    config = tmp_path / "new" / "databases.ini"
+    reg = Registry(["CLI=/cli.fasta"], config=config, environ="")
+    reg.add("Ref", str(fasta))
+    assert config.read_text() == f"[databases]\nRef = {fasta}\n"
+    not_fasta = tmp_path / "notes.txt"
+    not_fasta.write_text("hello\n")
+    for name, path, message in [
+        ("Ref", str(fasta), "already exists"),
+        ("CLI", str(fasta), "already exists"),
+        ("Again", str(fasta), "already listed"),
+        ("X", "", "Enter the path"),
+        ("X", "relative.fasta", "full path"),
+        ("X", str(tmp_path / "missing.fasta"), "no such file"),
+        ("X", str(not_fasta), "not a FASTA file"),
+        ("A=B", str(not_fasta), "cannot contain"),
+        ("#x", str(not_fasta), "cannot contain"),
+        ("x" * 101, str(not_fasta), "at most"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            reg.add(name, path)
+    assert config.read_text() == f"[databases]\nRef = {fasta}\n"
+    with pytest.raises(KeyError):
+        reg.remove("CLI")  # not in databases.ini
 
 
 # ---------------------------------------------------------------- parity
