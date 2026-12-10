@@ -55,7 +55,7 @@ def test_defaults(client: FlaskClient) -> None:
     assert data["conditions"]["salt_correction"] == "von_ahsen"
     assert data["autodimer"]["min_score"] == 7
     assert data["autodimer"]["hairpin_min_score"] == 4
-    assert data["oligon"]["find"]["lengths"] == "18 20"
+    assert data["oligon"]["find"]["lengths"] == "18,20"
     assert data["oligon"]["find"]["mismatches"] == "0"  # oligoNdesign tests indels instead
 
 
