@@ -2241,13 +2241,11 @@
       const { data } = result;
       const ranked = data.candidates.filter((c) => c.rank != null).length;
       const time = data.timings.reduce((s, [, t]) => s + t, 0);
-      const access = data.access_method === "mafft" ? "MAFFT" : data.access_method === "approximate" ? "approximate" : "—";
       summary.innerHTML = `${data.warnings.map((w) => `<p class="msg warn">${escapeHtml(w)}</p>`).join("")}
         <div class="tiles">
         ${tile("Target", data.target_sequences.toLocaleString(), "sequences")}
         ${tile("Excluding", data.excluding_sequences.toLocaleString(), "sequences")}
         ${tile("Candidates", data.candidates.length.toLocaleString(), ranked !== data.candidates.length ? `${ranked.toLocaleString()} ranked` : "all ranked")}
-        ${tile("Accessibility", access, data.mafft ? escapeHtml(data.mafft) : "")}
         ${tile("Time", `${time.toFixed(1)} s`, data.timings.map(([k, t]) => `${k} ${t.toFixed(1)} s`).join(" · "))}
       </div>`;
       summary.hidden = false;
