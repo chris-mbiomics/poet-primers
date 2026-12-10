@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-POET (Primer & Oligo Evaluation Toolkit) started as a Python port of PerlPrimer 1.1.21 (Owen Marshall, GPL-2.0-or-later) — primer design for standard PCR, bisulphite PCR, real-time PCR and sequencing — with a Flask web UI replacing the original Perl/Tk GUI; it has since gained AutoDimer, DegePrime, OligoN-Design and degenerate-primer tools and a desktop app. Since 2.3.0 (OligoN-Design is GPL-3.0) the project is GPL-3.0-or-later. Naming: the distribution, CLI command and binaries are `poet-primers`, the import package is `poet_primers` (`src/poet_primers/`), the UI says "POET". The original Perl distribution sits in `perlprimer-1.1.21/` (git-ignored, reference only; `perlprimer.pl` is Latin-1 with CRLF line endings, so use `grep -a`).
+POET (Primer & Oligo Evaluation Toolkit) started as a Python port of PerlPrimer 1.1.21 (Owen Marshall, GPL-2.0-or-later) — primer design for standard PCR, bisulphite PCR, real-time PCR and sequencing — with a Flask web UI replacing the original Perl/Tk GUI; it has since gained AutoDimer, DegePrime, OligoN-Design and degenerate-primer tools and a desktop app. Since 2.3.1 (OligoN-Design is GPL-3.0) the project is GPL-3.0-or-later. Naming: the distribution, CLI command and binaries are `poet-primers`, the import package is `poet_primers` (`src/poet_primers/`), the UI says "POET". The original Perl distribution sits in `perlprimer-1.1.21/` (git-ignored, reference only; `perlprimer.pl` is Latin-1 with CRLF line endings, so use `grep -a`).
 
 ## Commands
 

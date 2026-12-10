@@ -6,4 +6,4 @@ later); with the OligoN-Design port (GNU GPL v3), POET as a whole is released
 under the GNU General Public License v3 or later.
 """
 
-__version__ = "2.3.0"
+__version__ = "2.3.1"

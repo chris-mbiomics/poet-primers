@@ -3,6 +3,15 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.1] - 2026-12-10
+
+### Fixed
+
+- The Linux AppImage builds again: the 2.3.0 build failed, so 2.3.0 was
+  not released. 2.3.1 is the first release with the OligoN-Design tab and
+  the changes listed under 2.3.0.
+- The MAFFT version shown by `oligon --self-test` on Windows.
+
 ## [2.3.0] - 2026-12-10
 
 ### Added
@@ -138,6 +147,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.3.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.1
 [2.3.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.0...v2.1.1
