@@ -90,7 +90,28 @@ def appimagetool() -> Path:
     return tool
 
 
+def check_bundled_libraries(internal: Path) -> None:
+    """Fail if a Python extension or top-level library in the bundle cannot load its libraries.
+
+    A frozen extension that links against a bundled library of the wrong version (e.g. the
+    system OpenSSL instead of conda's for ``_ssl``) only fails when it is imported, which
+    the smoke tests may never do.
+    """
+    env = {**os.environ, "LD_LIBRARY_PATH": str(internal)}
+    problems = []
+    modules = [*internal.glob("python3*/lib-dynload/*.so"), *internal.glob("*.so*")]
+    for module in sorted(m for m in modules if m.is_file() and not m.is_symlink()):
+        result = subprocess.run(["ldd", module], capture_output=True, text=True, env=env)
+        output = (result.stdout + result.stderr).replace(f"{internal}/", "")
+        problems += [
+            f"{module.name}: {line.strip()}" for line in output.splitlines() if "not found" in line
+        ]
+    if problems:
+        raise SystemExit("Unresolved libraries in the bundle:\n" + "\n".join(problems))
+
+
 def build_linux() -> Path:
+    check_bundled_libraries(DIST / "pyinstaller" / "poet-primers" / "_internal")
     appdir = BUILD / "POET.AppDir"
     shutil.rmtree(appdir, ignore_errors=True)
     shutil.copytree(DIST / "pyinstaller" / "poet-primers", appdir / "usr" / "bin")
