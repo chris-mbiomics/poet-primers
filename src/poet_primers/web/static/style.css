@@ -418,3 +418,6 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .class-chip.cls-IV { background: #c87420; } .class-chip.cls-V { background: #c0472f; } .class-chip.cls-VI { background: #8f2d2d; }
 [data-role="summary"] .msg.warn { padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); margin: 0 0 8px; font-size: 12.5px; }
 .help.warn { color: var(--danger); }
+.with-unit { display: flex; gap: 4px; }
+.with-unit input { flex: 1; min-width: 0; }
+.with-unit select { flex: 0 0 auto; width: auto; }

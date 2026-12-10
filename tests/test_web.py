@@ -508,6 +508,34 @@ def test_oligon_map(client: FlaskClient) -> None:
             },
             "between 6 and 100",
         ),
+        (
+            {
+                "source": {"database": "Test DB", "patterns": ["Genus_a"]},
+                "settings": {"find": {"gc_min": -0.1}},
+            },
+            "GC min must be between 0 and 1",
+        ),
+        (
+            {
+                "source": {"database": "Test DB", "patterns": ["Genus_a"]},
+                "settings": {"find": {"gc_min": 0.6, "gc_max": 0.4}},
+            },
+            "minimum is above the maximum",
+        ),
+        (
+            {
+                "source": {"database": "Test DB", "patterns": ["Genus_a"]},
+                "settings": {"filter": {"min_brightness": 2}},
+            },
+            "brightness must be between 0 and 1",
+        ),
+        (
+            {
+                "source": {"database": "Test DB", "patterns": ["Genus_a"]},
+                "settings": {"rank": {"number": 0}},
+            },
+            "Best oligos must be at least 1",
+        ),
     ],
 )
 def test_oligon_errors(oligon_client: FlaskClient, body: Any, message: str) -> None:

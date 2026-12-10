@@ -218,6 +218,16 @@ class ThoroughSettings:
     indels: bool = True
     identity: bool = True
 
+    def __post_init__(self) -> None:
+        for label, v in (
+            ("Self-dimer minimum", self.self_dimer),
+            ("Hairpin minimum", self.hairpin),
+            ("Flank", self.flank),
+            ("Centre", self.centre),
+        ):
+            if v < 0:
+                raise ValueError(f"{label} must not be negative")
+
 
 @dataclass(frozen=True)
 class ThoroughResult:

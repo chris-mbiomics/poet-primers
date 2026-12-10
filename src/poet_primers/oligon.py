@@ -202,6 +202,20 @@ def _number_name(value: float) -> str:
     return str(int(value)) if value >= 1 or value == 0 else str(value)
 
 
+def _check_range(label: str, value: float | None, low: float, high: float | None = None) -> None:
+    """Raises: ValueError if ``value`` (when given) lies outside ``low``..``high``."""
+    if value is None:
+        return
+    if value < low or (high is not None and value > high):
+        bound = f"between {low:g} and {high:g}" if high is not None else f"at least {low:g}"
+        raise ValueError(f"{label} must be {bound}")
+
+
+def _check_order(label: str, low: float | None, high: float | None) -> None:
+    if low is not None and high is not None and low > high:
+        raise ValueError(f"{label}: the minimum is above the maximum")
+
+
 @dataclass(frozen=True)
 class FindSettings:
     """``findOligo`` options.
@@ -224,6 +238,13 @@ class FindSettings:
     centre: float = 0.0
     gc_min: float | None = None
     gc_max: float | None = None
+
+    def __post_init__(self) -> None:
+        for label, v in (("GC min", self.gc_min), ("GC max", self.gc_max)):
+            _check_range(label, v, 0, 1)
+        _check_order("GC", self.gc_min, self.gc_max)
+        _check_range("Flank", self.flank, 0)
+        _check_range("Centre", self.centre, 0)
 
 
 @dataclass(frozen=True)
@@ -557,6 +578,30 @@ class FilterSettings:
     min_brightness: float | None = None
     regions: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        for label, v in (("GC min", self.gc_min), ("GC max", self.gc_max)):
+            _check_range(label, v, 0, 1)
+        _check_order("GC", self.gc_min, self.gc_max)
+        _check_order("Tm", self.tm_min, self.tm_max)
+        _check_range("Minimum brightness", self.min_brightness, 0, 1)
+        share = None if self.absolute else 1
+        for label, v in (
+            ("Minimum in target", self.min_target),
+            ("Maximum in excluded", self.max_excluding),
+            ("Maximum 1-edit hits", self.max_mismatch1),
+            ("Maximum 2-edit hits", self.max_mismatch2),
+        ):
+            _check_range(label, v, 0, share)
+        for label, n in (
+            ("Maximum 1-mismatch flank hits", self.max_mismatch1_flank),
+            ("Maximum 2-mismatch flank hits", self.max_mismatch2_flank),
+            ("Maximum 1-mismatch centre hits", self.max_mismatch1_centre),
+            ("Maximum 2-mismatch centre hits", self.max_mismatch2_centre),
+            ("Maximum self-dimers", self.max_self_dimer),
+            ("Maximum hairpins", self.max_hairpin),
+        ):
+            _check_range(label, n, 0)
+
     @property
     def active(self) -> bool:
         return any(
@@ -729,6 +774,9 @@ class RankSettings:
     orders: str = ""
     weights: str = ""
     number: int = 4
+
+    def __post_init__(self) -> None:
+        _check_range("Best oligos", self.number, 1)
 
 
 @dataclass(frozen=True)

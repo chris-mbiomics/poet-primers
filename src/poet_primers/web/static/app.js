@@ -123,6 +123,7 @@
 
   function readInput(el) {
     if (el.type === "checkbox") return el.checked;
+    if (el.dataset.type === "bool") return el.value === "true";
     if (el.dataset.type === "intlist") {
       const parts = el.value.split(/[\s,;]+/).filter(Boolean);
       if (!parts.length) return null;
@@ -138,19 +139,54 @@
   function writeInput(el, value) {
     if (value === undefined) return;
     if (el.type === "checkbox") el.checked = Boolean(value);
+    else if (el.dataset.type === "bool") el.value = String(Boolean(value));
+    else if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === String(value ?? ""))) return;
     else if (Array.isArray(value)) el.value = value.join(", ");
     else el.value = value ?? "";
     if (el.tagName === "TEXTAREA") updateLength(el);
   }
 
+  // Fractions shown as percentages: data-percent="" always, data-percent="path" unless the
+  // boolean at that path (a "% / sequences" unit switch) is true.
+  const showsPercent = (el, values) =>
+    el.dataset.percent !== undefined && (el.dataset.percent === "" || !getPath(values, el.dataset.percent));
+  const tidy = (v) => Math.round(v * 1e6) / 1e6;
+
   function readForm(form) {
     const out = {};
     $$("[data-path]", form).forEach((el) => setPath(out, el.dataset.path, readInput(el)));
+    $$("[data-percent]", form).forEach((el) => {
+      const v = getPath(out, el.dataset.path);
+      if (typeof v === "number" && showsPercent(el, out)) setPath(out, el.dataset.path, tidy(v / 100));
+    });
     return out;
   }
 
   function fillForm(form, obj) {
-    $$("[data-path]", form).forEach((el) => writeInput(el, getPath(obj, el.dataset.path)));
+    // Unit switches first, so percent fields know how to show their values.
+    const all = $$("[data-path]", form);
+    const values = { ...readForm(form) };
+    all.forEach((el) => {
+      const v = getPath(obj, el.dataset.path);
+      if (v !== undefined) setPath(values, el.dataset.path, v);
+    });
+    all.forEach((el) => {
+      const v = getPath(obj, el.dataset.path);
+      writeInput(el, typeof v === "number" && showsPercent(el, values) ? tidy(v * 100) : v);
+    });
+    updateUnits(form);
+  }
+
+  // Number fields with a "% / sequences" switch: 0-100 % or whole numbers of sequences.
+  function updateUnits(form) {
+    $$("[data-percent]", form).forEach((el) => {
+      if (el.dataset.percent === "") return;
+      const sw = $(`[data-path="${el.dataset.percent}"]`, form);
+      const percent = !sw || sw.value !== "true";
+      el.max = percent ? "100" : "";
+      el.step = percent ? "any" : "1";
+      el.min = percent ? "0" : el.dataset.minCount ?? "0";
+    });
   }
 
   function field(panel, path) {
@@ -599,7 +635,7 @@
       `<option value="">ignore frame</option>` + [0, 1, 2].map((f) => `<option value="${f}" ${selected === f ? "selected" : ""}>${f === 0 ? "in frame" : `+${f}`}</option>`).join("");
     return `<form class="cloning" data-role="cloning">
       <h3>Cloning sites</h3>
-      <p class="help">Add restriction sites (six-cutters that do not cut the amplified region) and a 5′ anchor. Choose the frame of the site in the vector to keep a fusion in frame.</p>
+      <p class="help">Restriction sites that don't cut the amplicon, plus a 5′ anchor.</p>
       <div class="grid">
         <label class="field"><span>Forward site</span><select name="forward_enzyme">${options(c.forward_enzyme)}</select></label>
         <label class="field"><span>Frame</span><select name="forward_frame">${frames(c.forward_frame)}</select></label>
@@ -1299,7 +1335,7 @@
 
     function renderTable() {
       const { data } = result;
-      const threshold = Number(minFraction.value) || 0;
+      const threshold = (Number(minFraction.value) || 0) / 100;
       const rows = result.rows.filter((w) => w.fraction >= threshold);
       actions.hidden = tableWrap.hidden = !data.windows.length;
       $('[data-role="count"]', panel).textContent =
@@ -1494,7 +1530,7 @@
     ["≤2 edits", "mismatch2_indel", "num", "Excluding sequences matched with at most 2 edits"],
     ["Region", "region", "text", "Variable/conserved region(s) on the accessibility map"],
     ["Map pos.", "@template", "num", "Start position on the E. coli / S. cerevisiae template"],
-    ["Brightness", "average_brightness", "fixed2", "Mean relative brightness on the accessibility map (0–1)"],
+    ["Brightness", "average_brightness", "pct0", "Mean relative brightness on the accessibility map"],
     ["Class", "class", "cls", "Accessibility class, I (brightest) to VI"],
     ["Dimers", "self-dimer_count", "num", "Self-dimer configurations (testThorough)"],
     ["Hairpins", "hairpin_count", "num", "Hairpin stems (testThorough)"],
@@ -1583,12 +1619,11 @@
           : '<option value="">(no databases configured)</option>';
         const wanted = current || saved?.source?.database;
         if (wanted && databases.some((d) => d.name === wanted)) dbSelect.value = wanted;
-        dbHelp.innerHTML = databases.length
-          ? `FASTA files on this computer, read directly from disk. Add more in <code>${escapeHtml(info.config)}</code>.`
-          : `No reference databases yet. List FASTA files in <code>${escapeHtml(info.config)}</code> as <code>[databases]</code> lines <code>Name = /path/file.fasta</code>, or use “Two FASTA sets”.`;
-        mafftStatus.textContent = info.mafft.available
-          ? `Accessibility is placed with MAFFT ${info.mafft.version} (${info.mafft.source}), as in OligoN-Design.`
-          : "MAFFT was not found: accessibility uses an approximate placement on the template.";
+        dbHelp.hidden = databases.length > 0;
+        dbHelp.innerHTML = `No databases yet: add <code>Name = /path/file.fasta</code> lines to <code>${escapeHtml(info.config)}</code>.`;
+        openDb.title = `Add a FASTA file from this computer (or list it in ${info.config})`;
+        mafftStatus.hidden = info.mafft.available;
+        mafftStatus.textContent = "MAFFT not found: accessibility is approximate.";
         refreshTaxa();
       } catch (err) {
         dbHelp.textContent = err.message;
@@ -1613,8 +1648,8 @@
           taxaList.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">`).join("");
         }
         selection.textContent = source.patterns.length
-          ? `${data.target.toLocaleString()} target and ${data.excluding.toLocaleString()} excluding sequences of ${data.sequences.toLocaleString()}`
-          : `${data.sequences.toLocaleString()} sequences; enter a taxon or other header text to select the target group`;
+          ? `${data.target.toLocaleString()} target · ${data.excluding.toLocaleString()} excluded · ${data.sequences.toLocaleString()} in total`
+          : `${data.sequences.toLocaleString()} sequences`;
         selection.classList.toggle("warn", source.patterns.length > 0 && data.target === 0);
       } catch (err) {
         selection.textContent = err.message;
@@ -1689,6 +1724,7 @@
       const v = value(c, key);
       if (v === null || v === undefined) return '<span class="muted">—</span>';
       if (kind === "pct") return `${(v * 100).toFixed(1)}%`;
+      if (kind === "pct0") return `${Math.round(v * 100)}%`;
       if (kind === "fixed1") return fmt(v, 1);
       if (kind === "fixed2") return fmt(v, 2);
       if (kind === "cls") return `<span class="class-chip cls-${escapeHtml(v)}">${escapeHtml(v)}</span>`;
@@ -1774,13 +1810,13 @@
         })
         .join("");
       const ticks = [0, 0.5, 1]
-        .map((f) => `<line class="grid" x1="${left}" x2="${left + pw}" y1="${y(f)}" y2="${y(f)}"/><text x="${left - 5}" y="${y(f) + 3.5}" text-anchor="end">${f}</text>`)
+        .map((f) => `<line class="grid" x1="${left}" x2="${left + pw}" y1="${y(f)}" y2="${y(f)}"/><text x="${left - 5}" y="${y(f) + 3.5}" text-anchor="end">${f * 100}%</text>`)
         .join("");
       plot.setAttribute("viewBox", `0 0 ${W} ${H}`);
       plot.setAttribute("height", H);
       plot.innerHTML = `${ticks}${runs}${hits}${regions}
         <text x="${left}" y="${H - 3}">1</text><text x="${left + pw}" y="${H - 3}" text-anchor="end">${map.length}</text>
-        <text x="${left + pw / 2}" y="${H - 3}" text-anchor="middle">${result.gene === "18S" ? "S. cerevisiae 18S" : "E. coli 16S"} position · bars: brightness · lines: ranked oligos</text>`;
+        <text x="${left + pw / 2}" y="${H - 3}" text-anchor="middle">${result.gene === "18S" ? "S. cerevisiae 18S" : "E. coli 16S"} position</text>`;
       $$(".hit", plot).forEach((l) => l.addEventListener("click", () => select(result.data.candidates.find((c) => c.identifier === l.dataset.id), true)));
     }
 
@@ -1848,9 +1884,9 @@
         <div class="tiles">
           ${tile("Target coverage", `${(v.hitsT_prop * 100).toFixed(1)}%`, `${v.hitsT.toLocaleString()} occurrences in ${result.data.target_sequences.toLocaleString()} sequences`)}
           ${tile("Excluding hits", v.hitsE.toLocaleString(), [1, 2, 3, 4].filter((k) => v[`mismatch${k}_indel`] != null).map((k) => `≤${k} edit${k > 1 ? "s" : ""}: ${v[`mismatch${k}_indel`]}`).join(" · ") || "exact matches")}
-          ${tile("Tm", tm(v.Tm_NN), `nearest-neighbour; OligoN formula ${tm(v.Tm)}`)}
-          ${tile("Formamide", v.F35t == null ? "—" : `${fmt(v.F35t, 1)} %`, "for 35 °C hybridisation")}
-          ${v.class ? tile("Accessibility", `<span class="class-chip cls-${escapeHtml(v.class)}">${escapeHtml(v.class)}</span> ${fmt(v.average_brightness, 2)}`, `brightness ${fmt(v.average_min_brightness, 2)}–${fmt(v.average_max_brightness, 2)}`) : ""}
+          ${tile("Tm", tm(v.Tm_NN), `GC formula ${tm(v.Tm)}`)}
+          ${tile("Formamide", v.F35t == null ? "—" : `${fmt(v.F35t, 1)} %`, "at 35 °C")}
+          ${v.class ? tile("Accessibility", `<span class="class-chip cls-${escapeHtml(v.class)}">${escapeHtml(v.class)}</span> ${Math.round(v.average_brightness * 100)}%`, `brightness ${Math.round(v.average_min_brightness * 100)}–${Math.round(v.average_max_brightness * 100)}%`) : ""}
           ${tile("Self-dimer ΔG", v.dimer_dG == null ? "—" : `${fmt(v.dimer_dG, 2)}`, `kcal/mol; probe ${v.probe_dimer_dG == null ? "—" : fmt(v.probe_dimer_dG, 2)}`)}
         </div>
         ${c.thorough ? `<h3>Thorough test</h3>${thoroughHtml(c.thorough)}` : ""}`;
@@ -1898,12 +1934,13 @@
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (!form.reportValidity()) return;
       const button = event.submitter;
       setStatus(panel, "");
       clearResults();
       const body = request();
       await busy(button, async () => {
-        setStatus(panel, "Searching for specific oligos… (large sets can take a minute)", "busy");
+        setStatus(panel, "Searching…", "busy");
         try {
           const data = await api("/oligon", body);
           const gene = body.settings.access.gene;
@@ -1912,7 +1949,7 @@
           const columns = OLIGON_COLUMNS.filter(([, key]) => ["rank", "identifier", "sequence"].includes(key) || (key === "@template" ? template : data.columns.includes(key)));
           const rows = [...data.candidates].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
           result = { data, columns, rows, sort: null, selected: null, map: gene ? maps[gene] : null, gene, template, request: body };
-          setStatus(panel, data.candidates.length ? "" : "No oligos meet these criteria. Lower the minimum presence in the target or raise the maximum in the excluding set.", data.candidates.length ? "" : "error");
+          setStatus(panel, data.candidates.length ? "" : "No oligos found. Lower “In target, at least” or raise “In excluded, at most”.", data.candidates.length ? "" : "error");
           if (!data.candidates.length) return;
           showSelect.value = data.candidates.some((c) => c.rank != null) ? "ranked" : "all";
           renderSummary();
@@ -2233,6 +2270,9 @@
     initOligon();
     initSequenceBoxes();
     initAutoDimer();
+    document.addEventListener("change", (event) => {
+      if (event.target instanceof HTMLSelectElement && event.target.dataset.type === "bool") updateUnits(event.target.closest("form"));
+    });
     initEnsembl();
     window.addEventListener("resize", () => {
       for (const mode of Object.keys(state.results)) {
