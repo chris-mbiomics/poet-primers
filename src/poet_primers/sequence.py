@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 
 _COMPLEMENT = str.maketrans("AGCTagct", "TCGAtcga")
+# IUPAC complements, as Biopython's ``ambiguous_dna_complement`` (both cases).
+_IUPAC_COMPLEMENT = str.maketrans(
+    "ACGTMRWSYKVHDBNXacgtmrwsykvhdbnx", "TGCAKYWSRMBDHVNXtgcakywsrmbdhvnx"
+)
 _NON_DNA = re.compile(r"[^ATGC]", re.IGNORECASE)
 _STRIP = re.compile(r"[\s\d-]")
 
@@ -62,6 +66,11 @@ def complement(seq: str) -> str:
 def reverse_complement(seq: str) -> str:
     """Reverse-complement a DNA sequence."""
     return complement(seq)[::-1]
+
+
+def reverse_complement_iupac(seq: str) -> str:
+    """Reverse-complement, also complementing IUPAC codes (R <-> Y, B <-> V, ...)."""
+    return seq.translate(_IUPAC_COMPLEMENT)[::-1]
 
 
 def bisulphite_convert(seq: str) -> str:

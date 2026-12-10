@@ -55,9 +55,25 @@ else:
         "PyQt6.QtPdf", "PyQt6.QtPdfWidgets", "PyQt6.QtSvgWidgets",
     ]
 
+# MAFFT for the OligoN-Design tab, staged by packaging/mafft.py. Native helper programs go
+# in as binaries (PyInstaller keeps them executable); scripts and docs as data.
+MAFFT = HERE.parent / "build" / "mafft"
+if not MAFFT.is_dir():
+    raise SystemExit("build/mafft is missing: run packaging/mafft.py (build.py does)")
+_NATIVE = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+mafft_binaries = []
+for _f in sorted(MAFFT.rglob("*")):
+    if not _f.is_file():
+        continue
+    _dest = str(Path("tools/mafft") / _f.parent.relative_to(MAFFT))
+    with open(_f, "rb") as _h:
+        _native = _h.read(4) in _NATIVE
+    (mafft_binaries if _native and not IS_WIN else datas).append((str(_f), _dest))
+
 a = Analysis(  # noqa: F821
     [str(HERE / "launcher.py")],
     datas=datas,
+    binaries=mafft_binaries,
     hiddenimports=hiddenimports,
     excludes=excludes,
     noarchive=False,
@@ -92,7 +108,23 @@ if not (IS_WIN or IS_MAC):
             return dest.endswith("qtwebengine_locales/en-US.pak")
         return True
 
-    a.binaries = [e for e in a.binaries if _keep(e)]
+    # Built from a conda environment (environment.yml), the graphics, font and X stack
+    # must also come from the host, like libstdc++/libgbm above: Qt WebEngine (from the
+    # PyQt6 wheel) and the host's Mesa/fontconfig expect the system versions.
+    # (sys.prefix: the build runs on the environment's python, activated or not.)
+    _IS_CONDA = (Path(sys.prefix) / "conda-meta").is_dir()
+    _CONDA_LIB = sys.prefix + "/lib/" if _IS_CONDA else "\0"
+    _HOST_STACK = (
+        "libfontconfig", "libfreetype", "libexpat", "libxcb", "libX", "libEGL", "libGL",
+        "libdrm", "libglib", "libgio", "libgobject", "libgmodule", "libgthread", "libdbus",
+        "libpng16", "libharfbuzz", "libxkbcommon", "libwayland",
+    )
+
+    def _from_conda_host_stack(entry):
+        name = entry[0].replace("\\", "/").rsplit("/", 1)[-1]
+        return str(entry[1]).startswith(_CONDA_LIB) and name.startswith(_HOST_STACK)
+
+    a.binaries = [e for e in a.binaries if _keep(e) and not _from_conda_host_stack(e)]
     a.datas = [e for e in a.datas if _keep(e)]
 
 pyz = PYZ(a.pure)  # noqa: F821

@@ -3,6 +3,44 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-10
+
+### Added
+
+- OligoN-Design tab (`/api/oligon`): group-specific FISH probes and PCR
+  primers from a target and an excluding set of unaligned sequences, ported
+  from OligoN-Design 1.1.0 (Sandin et al. 2026). It covers the whole
+  `oligoNdesign` pipeline and the thorough tests:
+  - candidate k-mers present in most target and few excluding sequences;
+  - near-matches with up to 1-2 substitutions, insertions or deletions;
+  - accessibility on the *E. coli* 16S / *S. cerevisiae* 18S maps;
+  - filters, self-dimers, hairpins and wildcard hits;
+  - ranking.
+  POET also reports the nearest-neighbour Tm and the self-dimer ΔG of each
+  oligo. Parity tests compare it with the original scripts.
+- Reference databases: FASTA files listed in `databases.ini` (or given with
+  `serve --reference-db`, or picked with *Open database…* in the desktop
+  app) are read from disk, and target groups are chosen by header text with
+  taxon suggestions.
+- `poet-primers oligon` runs the pipeline on the command line;
+  `--self-test` checks the MAFFT installation.
+- `environment.yml` for a Miniforge environment with MAFFT and the original
+  OligoN-Design. `packaging/build.py` works from it.
+- The downloadable apps include MAFFT (BSD licence), which OligoN-Design uses
+  to place oligos on the accessibility maps.
+
+### Changed
+
+- POET is now licensed under the GNU GPL version 3 or later (OligoN-Design
+  is GPL-3.0; PerlPrimer and DegePrime allow version 3).
+- The request size limit is 64 MB (was 8 MB), for FASTA sets opened in the
+  browser.
+- The Linux build uses the Miniforge environment.
+- Fractions are entered and shown as percentages (GC content, presence in
+  the target and excluded sets, DegePrime occupancy and coverage), with a
+  % / sequences switch where both make sense. Number fields have minimum and
+  maximum values, and help texts are shorter.
+
 ## [2.2.0] - 2026-12-07
 
 ### Changed
@@ -100,6 +138,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.3.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.3...v2.1.0

@@ -8,10 +8,31 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-{% macro num(path, label, step="1", min=None, placeholder="", hint="") -%}
+{% macro num(path, label, step="1", min=None, placeholder="", hint="", max=None, percent=None) -%}
   <label class="field" {% if hint %}title="{{ hint }}"{% endif %}>
     <span>{{ label }}</span>
-    <input type="number" data-path="{{ path }}" step="{{ step }}" {% if min is not none %}min="{{ min }}"{% endif %} placeholder="{{ placeholder }}">
+    <input type="number" data-path="{{ path }}" step="{{ step }}" {% if min is not none %}min="{{ min }}"{% endif %} {% if max is not none %}max="{{ max }}"{% endif %} {% if percent is not none %}data-percent="{{ percent }}"{% endif %} placeholder="{{ placeholder }}">
+  </label>
+{%- endmacro %}
+{# A fraction shown in %, or a number of sequences when the switch at unit_path says so. #}
+{% macro share(path, unit_path, label, placeholder="", hint="", min_count=0) -%}
+  <label class="field" {% if hint %}title="{{ hint }}"{% endif %}>
+    <span>{{ label }}</span>
+    <span class="with-unit">
+      <input type="number" data-path="{{ path }}" data-percent="{{ unit_path }}" data-min-count="{{ min_count }}" min="0" max="100" step="any" placeholder="{{ placeholder }}">
+      <select data-path="{{ unit_path }}" data-type="bool" aria-label="{{ label }} unit">
+        <option value="false">%</option>
+        <option value="true">seqs</option>
+      </select>
+    </span>
+  </label>
+{%- endmacro %}
+{% macro edits(path, label, choices, hint="") -%}
+  <label class="field" {% if hint %}title="{{ hint }}"{% endif %}>
+    <span>{{ label }}</span>
+    <select data-path="{{ path }}">
+      {% for value, text in choices %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
+    </select>
   </label>
 {%- endmacro %}
 {% macro check(path, label, hint="") -%}
@@ -21,11 +42,11 @@
 {%- endmacro %}
 {% macro tm_fields(diff=True) -%}
   <div class="grid">
-    {{ num("settings.min_tm", "Tm min (°C)", "0.5") }}
-    {{ num("settings.max_tm", "Tm max (°C)", "0.5") }}
-    {% if diff %}{{ num("settings.max_tm_diff", "Max ΔTm (°C)", "0.5", 0) }}{% endif %}
-    {{ num("settings.min_length", "Length min", "1", 2) }}
-    {{ num("settings.max_length", "Length max", "1", 2) }}
+    {{ num("settings.min_tm", "Tm min (°C)", "0.5", 0, max=100) }}
+    {{ num("settings.max_tm", "Tm max (°C)", "0.5", 0, max=100) }}
+    {% if diff %}{{ num("settings.max_tm_diff", "Max ΔTm (°C)", "0.5", 0, max=50) }}{% endif %}
+    {{ num("settings.min_length", "Length min", "1", 2, max=100) }}
+    {{ num("settings.max_length", "Length max", "1", 2, max=100) }}
   </div>
 {%- endmacro %}
 {% macro sequence_box(path, label, feature=None, ensembl=True, rows=9) -%}
@@ -48,7 +69,7 @@
 {% macro target_fields() -%}
   <fieldset class="card">
     <legend>Target range</legend>
-    <p class="help">Forward primers start between the outer and inner 5′ positions; reverse primers end between the inner and outer 3′ positions. Blank fields default to the first and last quarter of the sequence, at most 300 bp each.</p>
+    <p class="help">Forward primers start between Outer and Inner 5′, reverse primers end between Inner and Outer 3′. Leave blank to use the sequence ends.</p>
     <div class="grid four">
       {{ num("target.outer_start", "Outer 5′", "1", 0) }}
       {{ num("target.inner_start", "Inner 5′", "1", 0) }}
@@ -87,7 +108,7 @@
     <span class="logo" aria-hidden="true"></span>
     <div>
       <h1>POET</h1>
-      <p>Primer &amp; Oligo Evaluation Toolkit: primer design for PCR, bisulphite PCR, real-time PCR and sequencing</p>
+      <p>Primer &amp; Oligo Evaluation Toolkit: primer design for PCR, bisulphite PCR, real-time PCR and sequencing, and group-specific probes</p>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Design mode">
@@ -98,6 +119,7 @@
     <button role="tab" data-tab="analyse" aria-selected="false">Primer analysis</button>
     <button role="tab" data-tab="duplex" aria-selected="false">Duplex Tm</button>
     <button role="tab" data-tab="universal" aria-selected="false">DegePrime</button>
+    <button role="tab" data-tab="oligon" aria-selected="false">OligoN-Design</button>
     <button role="tab" data-tab="degenerate" aria-selected="false">Degenerate analysis</button>
     <button role="tab" data-tab="autodimer" aria-selected="false">AutoDimer</button>
     <button role="tab" data-tab="prefs" aria-selected="false">Preferences</button>
@@ -132,7 +154,7 @@
         <legend>Primers</legend>
         {{ tm_fields() }}
         <div class="grid">
-          {{ num("settings.min_c_percent", "Min %C", "1", 0, hint="Minimum C content of the unconverted primer") }}
+          {{ num("settings.min_c_percent", "Min %C", "1", 0, max=100, hint="Minimum C content of the unconverted primer") }}
         </div>
         <div class="checks">
           {{ check("settings.exclude_cpg", "Exclude CpGs", "Reject primers containing CpG sites (otherwise up to two, made degenerate)") }}
@@ -151,7 +173,7 @@
       {{ sequence_box("mrna", "mRNA / cDNA sequence", rows=7) }}
       <fieldset class="card">
         <legend>Exon junctions</legend>
-        <p class="help">Enter the mRNA positions at which each exon after the first begins, or paste the genomic sequence and map them. “Ensembl…” fills both automatically.</p>
+        <p class="help">mRNA positions where each exon after the first begins.</p>
         <label class="field">
           <span>Exon boundaries (mRNA positions)</span>
           <input type="text" data-path="exon_boundaries" data-type="intlist" placeholder="e.g. 182, 330, 517" inputmode="numeric">
@@ -250,7 +272,7 @@
           </div>
           {% endfor %}
         </div>
-        <p class="help">T and U are read according to the oligo's chemistry. I is inosine: in DNA/DNA it may face any base but not sit at either end; in RNA/RNA only I·C pairs have parameters. RNA/DNA hybrids have no inosine or mismatch parameters.</p>
+        <p class="help">A, C, G, T/U, and I for inosine (not at the ends or next to another I).</p>
         <div class="grid two">
           <label class="field" data-params="dna/dna">
             <span>DNA/DNA parameters</span>
@@ -289,13 +311,12 @@
       </fieldset>
       <fieldset class="card">
         <legend>Conditions</legend>
-        <p class="help">Calculated with Biopython's nearest-neighbour Tm (<code>Bio.SeqUtils.MeltingTemp</code>). Salt correction as chosen in <em>Preferences</em>, derived for DNA and applied to RNA as an approximation; DMSO lowers Tm by 0.6 °C per %.</p>
         <div class="grid">
           {{ num("conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
           {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
           {{ num("conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
           {{ num("conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
-          {{ num("dmso_percent", "DMSO (%)", "any", 0) }}
+          {{ num("dmso_percent", "DMSO (%)", "any", 0, max=20) }}
         </div>
         <div class="row">
           <button type="button" class="btn ghost small" data-action="duplex-prefs" title="Copy oligo, salt and dNTP concentrations from Preferences">Use reaction conditions from Preferences</button>
@@ -314,12 +335,12 @@
     <form class="inputs" novalidate>
       <fieldset class="card">
         <legend>Degenerate primer (5′→3′)</legend>
-        <p class="help">Wobble positions use IUPAC codes. The primer is treated as an equimolar pool of every oligo it stands for; Tm uses the reaction conditions from <em>Preferences</em>.</p>
+        <p class="help">Use IUPAC codes for wobble positions.</p>
         <label class="field"><span>Primer</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. AGAGTTTGATYMTGGCTCAG"></label>
       </fieldset>
       <fieldset class="card">
         <legend>Inosine replacement</legend>
-        <p class="help">Inosine (I) pairs with every base, so replacing wobble positions with it shrinks the pool to fewer oligos.</p>
+        <p class="help">Inosine pairs with any base, so the pool gets smaller.</p>
         <div class="grid">
           {{ num("inosine_threshold", "Replace positions with ≥ N bases", "1", 2, hint="2 replaces every wobble position; 3 only B, D, H, V and N; 4 only N") }}
         </div>
@@ -366,9 +387,9 @@
       </div>
       <fieldset class="card">
         <legend>Trimming</legend>
-        <p class="help">Removes columns that most sequences leave empty, such as insertions found in only a few sequences. 0.9 keeps columns where at least 90 % of sequences have a base.</p>
+        <p class="help">Drop columns that most sequences leave empty.</p>
         <div class="grid two">
-          {{ num("trim.min_occupancy", "Min. occupancy (0–1)", "any", 0, hint="0 keeps every column") }}
+          {{ num("trim.min_occupancy", "Min. occupancy (%)", "1", 0, max=100, percent="", hint="Keep columns where at least this many sequences have a base; 0 keeps all") }}
           <label class="field" title="Keep only the columns where this sequence has a base, e.g. E. coli for E. coli numbering">
             <span>Or keep columns of</span>
             <input type="text" data-path="trim.reference" spellcheck="false" autocomplete="off" placeholder="reference name">
@@ -377,17 +398,17 @@
         <details class="advanced">
           <summary>Missing sequence ends (.)</summary>
           <div class="grid two">
-            {{ num("trim.max_trailing", "Max. fraction with '.'", "any", 0, hint="Drop columns where more than this fraction of sequences is missing ('.')") }}
+            {{ num("trim.max_trailing", "Max. missing '.' (%)", "1", 0, max=100, percent="", hint="Drop columns where more sequences than this are missing ('.')") }}
           </div>
           {{ check("trim.trailing_as_gap", "Count '.' as gaps for occupancy") }}
         </details>
       </fieldset>
       <fieldset class="card">
         <legend>Primer search</legend>
-        <p class="help">Finds, at every position, the degenerate primer that matches the most sequences. Max. degeneracy is how many different oligos the primer may stand for (Y = C or T counts 2, N counts 4); 12 is a common choice.</p>
+        <p class="help">Degeneracy: oligos the primer stands for (Y counts 2, N counts 4).</p>
         <div class="grid two">
-          {{ num("settings.length", "Primer length", "1", 3) }}
-          {{ num("settings.max_degeneracy", "Max. degeneracy", "1", 1, hint="Rounded down to a possible value: 1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, …") }}
+          {{ num("settings.length", "Primer length", "1", 3, max=50) }}
+          {{ num("settings.max_degeneracy", "Max. degeneracy", "1", 1, max=10000, hint="Rounded down to a possible value: 1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24, …") }}
         </div>
         <details class="advanced">
           <summary>Advanced</summary>
@@ -396,7 +417,7 @@
             {{ num("settings.min_depth", "Min. depth", "1", 1, hint="Skip positions where fewer sequences are complete (no gap) across the primer") }}
             {{ num("settings.start", "First position", "1", 0, hint="Search only from this position of the trimmed alignment (0-based)") }}
             {{ num("settings.end", "Last position", "1", 0, hint="0 = up to the end") }}
-            {{ num("settings.iterations", "Iterations", "1", 1, hint="Random search rounds per position; more can find slightly better primers but is slower") }}
+            {{ num("settings.iterations", "Iterations", "1", 1, max=1000, hint="Random search rounds per position; more can find slightly better primers but is slower") }}
             {{ num("settings.seed", "Random seed", "1", hint="The same seed always gives the same result") }}
           </div>
         </details>
@@ -413,7 +434,7 @@
               <option value="rdp">RDP GenBank file</option>
             </select>
           </label>
-          {{ num("taxonomy_level", "Taxonomy level", "1", 1, hint="Number of ;-separated ranks to group by, e.g. 2 = domain;phylum") }}
+          {{ num("taxonomy_level", "Taxonomy level", "1", 1, max=20, hint="Number of ;-separated ranks to group by, e.g. 2 = domain;phylum") }}
         </div>
         <div class="seq-box" data-role="taxonomy-box" hidden>
           <textarea data-path="taxonomy" rows="4" spellcheck="false" autocomplete="off" aria-label="Taxonomy" wrap="off"
@@ -435,14 +456,215 @@
       <div class="table-actions" data-role="table-actions" hidden>
         <span data-role="count"></span>
         <span class="spacer"></span>
-        <label class="field inline" title="Only list windows whose primer matches at least this fraction of spanning sequences">
-          <span>Min. coverage</span>
-          <input type="number" data-role="min-fraction" min="0" max="1" step="0.05" value="0">
+        <label class="field inline" title="Only list windows whose primer matches at least this share of spanning sequences">
+          <span>Min. coverage (%)</span>
+          <input type="number" data-role="min-fraction" min="0" max="100" step="5" value="0" aria-label="Min. coverage (%)">
         </label>
         <button type="button" class="btn ghost small" data-action="export">Export DegePrime TSV</button>
       </div>
       <div class="table-wrap" data-role="table-wrap" hidden><table class="results-table universal" data-role="table"></table></div>
       <div class="details universal" data-role="details" hidden></div>
+    </section>
+  </section>
+
+  <!-- Group-specific probes and primers (OligoN-Design) -->
+  <section class="panel" id="tab-oligon" data-mode="oligon" role="tabpanel" hidden>
+    <form class="inputs" novalidate>
+      <fieldset class="card">
+        <legend>Sequences</legend>
+        <p class="help">Find oligos present in most target sequences and almost no others.</p>
+        <div class="src-toggle" role="radiogroup" aria-label="Input">
+          <label><input type="radio" name="oligon-source" value="database" checked><span>Database</span></label>
+          <label><input type="radio" name="oligon-source" value="fasta"><span>FASTA files</span></label>
+        </div>
+        <div data-role="source-database">
+          <div class="row">
+            <label class="field grow">
+              <span>Database</span>
+              <select data-path="source.database" data-role="database"></select>
+            </label>
+            <button type="button" class="btn ghost small align-end" data-action="open-database" hidden title="Add a FASTA file from this computer">Open…</button>
+          </div>
+          <p class="help" data-role="database-help" hidden></p>
+          <div class="grid two">
+            <label class="field" title="Sequences whose header contains this text; separate several with commas">
+              <span>Target group</span>
+              <input type="text" data-path="source.patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="e.g. Bifidobacterium">
+            </label>
+            <label class="field" title="Leave empty to use every other sequence">
+              <span>Exclude</span>
+              <input type="text" data-path="source.excluding_patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="all others">
+            </label>
+          </div>
+          <datalist id="oligon-taxa"></datalist>
+          <p class="help" data-role="selection-count"></p>
+        </div>
+        <div data-role="source-fasta" hidden>
+          <div class="grid two">
+            {% for path, label in [("source.target", "Target (FASTA)"), ("source.excluding", "Exclude (FASTA)")] %}
+            <div class="seq-box">
+              <div class="seq-head">
+                <span class="label">{{ label }}</span>
+                <span class="seq-len" data-count-for="{{ path }}">0 sequences</span>
+              </div>
+              <textarea data-path="{{ path }}" rows="6" spellcheck="false" autocomplete="off" aria-label="{{ label }}" wrap="off"
+                placeholder="&gt;seq1&#10;AGAGTTTGATCCTGGCTCAG…"></textarea>
+              <div class="toolbar">
+                <label class="btn ghost small file-btn">Open file…<input type="file" accept=".fa,.fasta,.fas,.fna,.txt" data-load-into="{{ path }}" hidden></label>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Oligos</legend>
+        <div class="grid">
+          <label class="field" title="e.g. 18 20 (both lengths) or 18-22 (every length in between)">
+            <span>Length (nt)</span>
+            <input type="text" data-path="settings.find.lengths" spellcheck="false" autocomplete="off" required
+              pattern="\s*\d{1,3}(\s*(-|,|\s)\s*\d{1,3})*\s*" placeholder="18 20">
+          </label>
+          {{ share("settings.find.min_target", "settings.find.min_target_absolute", "In target, at least", min_count=1) }}
+          {{ share("settings.find.max_excluding", "settings.find.max_excluding_absolute", "In excluded, at most") }}
+          {{ num("settings.find.gc_min", "GC min (%)", "1", 0, "any", max=100, percent="") }}
+          {{ num("settings.find.gc_max", "GC max (%)", "1", 0, "any", max=100, percent="") }}
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Specificity</legend>
+        <div class="grid">
+          {{ edits("settings.test.mismatches", "Near matches", [("0", "off"), ("1", "1 edit"), ("1 2", "1 and 2 edits"), ("1 2 3", "1 to 3 edits")], "Count excluded sequences matching with up to this many substitutions, insertions or deletions") }}
+          {{ edits("settings.find.mismatches", "Substitutions", [("0", "off"), ("1", "1"), ("1 2", "1 and 2")], "Faster count allowing substitutions only") }}
+          <label class="field">
+            <span>Accessibility map</span>
+            <select data-path="settings.access.gene">
+              <option value="16S">16S (E. coli)</option>
+              <option value="18S">18S (S. cerevisiae)</option>
+              <option value="">off</option>
+            </select>
+          </label>
+        </div>
+        <p class="help warn" data-role="mafft-status" hidden></p>
+        <details class="advanced">
+          <summary>Mismatch positions</summary>
+          <div class="grid two">
+            {{ num("settings.find.flank", "Within ends (nt)", "1", 0, max=30, hint="Also count substitution hits whose mismatches are all within this many bases of either end") }}
+            {{ num("settings.find.centre", "Within centre (nt)", "1", 0, max=30, hint="Also count substitution hits whose mismatches are all in this many central bases") }}
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Filter</legend>
+        <div class="grid">
+          <label class="field">
+            <span>Accessibility at least</span>
+            <select data-path="settings.filter.min_class">
+              <option value="">any</option>
+              <option value="I">I (brightest)</option><option value="II">II</option><option value="III">III</option>
+              <option value="IV">IV</option><option value="V">V</option><option value="VI">VI</option>
+            </select>
+          </label>
+          {{ num("settings.filter.min_brightness", "Brightness min (%)", "1", 0, "any", max=100, percent="") }}
+          <label class="field" title="Keep oligos in any of these regions">
+            <span>Regions</span>
+            <input type="text" data-path="settings.filter.regions" data-type="list" spellcheck="false" autocomplete="off" placeholder="any, e.g. V2, V4">
+          </label>
+        </div>
+        <details class="advanced">
+          <summary>More</summary>
+          <div class="grid">
+            <label class="field">
+              <span>Hit limits in</span>
+              <select data-path="settings.filter.absolute" data-type="bool">
+                <option value="false">% of sequences</option>
+                <option value="true">sequences</option>
+              </select>
+            </label>
+            {{ num("settings.filter.min_target", "In target, at least", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
+            {{ num("settings.filter.max_excluding", "In excluded, at most", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
+            {{ num("settings.filter.max_mismatch1", "≤1 edit, at most", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
+            {{ num("settings.filter.max_mismatch2", "≤2 edits, at most", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
+            {{ num("settings.filter.gc_min", "GC min (%)", "1", 0, "any", max=100, percent="") }}
+            {{ num("settings.filter.gc_max", "GC max (%)", "1", 0, "any", max=100, percent="") }}
+            {{ num("settings.filter.tm_min", "Tm min (°C)", "1", 0, "any", max=100) }}
+            {{ num("settings.filter.tm_max", "Tm max (°C)", "1", 0, "any", max=100) }}
+            {{ num("settings.filter.max_self_dimer", "Self-dimers, at most", "1", 0, "any") }}
+            {{ num("settings.filter.max_hairpin", "Hairpins, at most", "1", 0, "any") }}
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Thorough test</legend>
+        <div class="row wrap">
+          {{ check("settings.thorough", "Test the best candidates for dimers, hairpins and wildcard matches") }}
+        </div>
+        <details class="advanced">
+          <summary>Settings</summary>
+          <div class="grid">
+            {{ num("settings.max_thorough", "Candidates", "1", 1, max=500) }}
+            {{ num("settings.thorough_settings.self_dimer", "Self-dimer min. (bp)", "1", 0, max=30, hint="0 = off") }}
+            {{ num("settings.thorough_settings.hairpin", "Hairpin min. (bp)", "1", 0, max=30, hint="0 = off") }}
+            {{ edits("settings.thorough_settings.mismatches", "Wildcards", [("0", "off"), ("1", "1"), ("1 2", "1 and 2"), ("1 2 3", "1 to 3")]) }}
+            {{ num("settings.thorough_settings.flank", "Within ends (nt)", "1", 0, max=30) }}
+            {{ num("settings.thorough_settings.centre", "Within centre (nt)", "1", 0, max=30) }}
+          </div>
+          <div class="row wrap">
+            {{ check("settings.thorough_settings.indels", "Allow indels") }}
+            {{ check("settings.thorough_settings.consecutives", "Longest run of one base") }}
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Ranking</legend>
+        <div class="grid">
+          {{ num("settings.rank.number", "Best oligos", "1", 1, max=100) }}
+        </div>
+        <details class="advanced">
+          <summary>Ranking columns</summary>
+          <div class="grid">
+            <label class="field grow" title="Column names separated by spaces, e.g. hitsT hitsE mismatch1_indel average_brightness">
+              <span>Columns</span>
+              <input type="text" data-path="settings.rank.columns" spellcheck="false" autocomplete="off" placeholder="default">
+            </label>
+            <label class="field" title="ascending or descending (a/d) for each column">
+              <span>Orders</span>
+              <input type="text" data-path="settings.rank.orders" spellcheck="false" autocomplete="off" placeholder="default">
+            </label>
+            <label class="field" title="A weight for each column">
+              <span>Weights</span>
+              <input type="text" data-path="settings.rank.weights" spellcheck="false" autocomplete="off" placeholder="equal">
+            </label>
+          </div>
+        </details>
+      </fieldset>
+      <div class="row">
+        <button type="submit" class="btn primary">Find oligos</button>
+        <button type="button" class="btn ghost small" data-action="oligon-defaults">Restore defaults</button>
+      </div>
+    </form>
+    <section class="results" aria-live="polite">
+      <div class="status" data-role="status"></div>
+      <div data-role="summary" hidden></div>
+      <div class="coverage-wrap" data-role="plot-wrap" hidden><svg class="access-plot" data-role="plot" role="img" aria-label="Candidates on the accessibility map"></svg></div>
+      <div class="table-actions" data-role="table-actions" hidden>
+        <span data-role="count"></span>
+        <span class="spacer"></span>
+        <label class="field inline">
+          <span>Show</span>
+          <select data-role="show">
+            <option value="ranked">ranked</option>
+            <option value="best">best</option>
+            <option value="all">all</option>
+          </select>
+        </label>
+        <button type="button" class="btn ghost small" data-action="export-log">Log (TSV)</button>
+        <button type="button" class="btn ghost small" data-action="export-best">Best (TSV)</button>
+        <button type="button" class="btn ghost small" data-action="export-fasta">Oligos (FASTA)</button>
+        <button type="button" class="btn ghost small" data-action="export-probes">Probes (FASTA)</button>
+      </div>
+      <div class="table-wrap" data-role="table-wrap" hidden><table class="results-table oligon" data-role="table"></table></div>
+      <div class="details oligon" data-role="details" hidden></div>
     </section>
   </section>
 
@@ -462,13 +684,13 @@
       </div>
       <fieldset class="card">
         <legend>Screening</legend>
-        <p class="help">Every pair of oligos, and each oligo with itself, is slid against each other, and each oligo is folded with 4 or 5 base loops. Score = Watson–Crick matches − mismatches; Tm and ΔG are rough nearest-neighbour estimates (SantaLucia 1998). After AutoDimer by Vallone &amp; Butler (NIST).</p>
+        <p class="help">Score = paired bases − mismatches.</p>
         <div class="grid">
           {{ num("settings.min_score", "Min. dimer score", "1", hint="Report primer-dimers scoring at least this; 7–8 suits multiplex PCR primers") }}
           {{ num("settings.hairpin_min_score", "Min. hairpin score", "1", hint="Report hairpins scoring at least this; hairpin stems are short, so 3–5 is typical") }}
-          {{ num("settings.sodium_m", "Na⁺ (M)", "any", 0) }}
+          {{ num("settings.sodium_m", "Na⁺ (M)", "any", 0, max=5) }}
           {{ num("settings.strand_um", "Total strand (µM)", "any", 0) }}
-          {{ num("settings.dg_temp_c", "ΔG at (°C)", "any") }}
+          {{ num("settings.dg_temp_c", "ΔG at (°C)", "any", 0, max=100) }}
         </div>
       </fieldset>
       <div class="row">
@@ -498,13 +720,13 @@
     <form class="inputs wide" novalidate>
       <fieldset class="card">
         <legend>Reaction conditions</legend>
-        <p class="help">Used for Tm (SantaLucia 1998). The von Ahsen et al. (2001) salt correction is PerlPrimer's; Owczarzy et al. (2004, 2008) was fitted to a large set of melts in Mg²⁺, K⁺/Na⁺ and dNTP buffers and is usually more accurate in PCR buffers. Primer-dimer ΔG always uses the von Ahsen Na⁺ equivalent.</p>
+        <p class="help">Owczarzy is usually more accurate in PCR buffers; von Ahsen matches PerlPrimer.</p>
         <div class="grid">
           {{ num("conditions.oligo_nm", "Primer (nM)", "any", 0) }}
           {{ num("conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
           {{ num("conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
           {{ num("conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
-          {{ num("conditions.dimer_temp_c", "Dimer ΔG at (°C)", "any") }}
+          {{ num("conditions.dimer_temp_c", "Dimer ΔG at (°C)", "any", 0, max=100) }}
         </div>
         <div class="grid two">
           <label class="field">
@@ -519,8 +741,8 @@
       <fieldset class="card">
         <legend>Primer filters</legend>
         <div class="grid">
-          {{ num("gc.min_gc", "%GC min", "1", 0) }}
-          {{ num("gc.max_gc", "%GC max", "1", 0) }}
+          {{ num("gc.min_gc", "%GC min", "1", 0, max=100) }}
+          {{ num("gc.max_gc", "%GC max", "1", 0, max=100) }}
         </div>
         <div class="checks">{{ check("repeats.enabled", "Exclude runs and repeats") }}</div>
         <div class="grid">
@@ -539,7 +761,7 @@
         <div class="grid">
           {{ num("cpg.window", "Window (bp)", "1", 2) }}
           {{ num("cpg.min_island", "Min island (bp)", "1", 1) }}
-          {{ num("cpg.min_gc", "Min %GC", "1", 0) }}
+          {{ num("cpg.min_gc", "Min %GC", "1", 0, max=100) }}
           {{ num("cpg.min_obs_exp", "Min Obs/Exp", "0.05", 0) }}
         </div>
         <div class="checks">{{ check("cpg.cpgplot", "Emulate EMBOSS cpgplot", "Reproduce cpgplot's slightly inflated averages") }}</div>
@@ -557,8 +779,9 @@
   · Python port of <a href="https://doi.org/10.1093/bioinformatics/bth254" target="_blank" rel="noopener noreferrer" title="Marshall OJ (2004) PerlPrimer: cross-platform, graphical primer design for standard, bisulphite and real-time PCR. Bioinformatics 20:2471–2472">PerlPrimer 1.1.21 by Owen Marshall</a>
   · <a href="https://doi.org/10.2144/04372ST03" target="_blank" rel="noopener noreferrer" title="Vallone PM, Butler JM (2004) AutoDimer: a screening tool for primer-dimer and hairpin structures. BioTechniques 37:226–231">AutoDimer after Vallone &amp; Butler (NIST)</a>
   · <a href="https://doi.org/10.1128/AEM.01403-14" target="_blank" rel="noopener noreferrer" title="Hugerth LW et al. (2014) DegePrime, a program for degenerate primer design for broad-taxonomic-range PCR in microbial ecology studies. Appl Environ Microbiol 80:5116–5123">DegePrime by Hugerth et al.</a>
+  · <a href="https://doi.org/10.1111/1755-0998.70140" target="_blank" rel="noopener noreferrer" title="Sandin MM et al. (2026) OligoN-design: A simple and versatile tool to design specific probes and primers from large heterogeneous datasets. Mol Ecol Resour 26:e70140">OligoN-Design by Sandin et al.</a>
   · <a href="https://doi.org/10.1093/nar/gkac975" target="_blank" rel="noopener noreferrer" title="Roberts RJ et al. (2023) REBASE: a database for DNA restriction and modification: enzymes, genes and genomes. Nucleic Acids Res 51:D629–D630">Restriction enzyme data from REBASE</a>
-  · <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GNU GPL v2 or later</a>
+  · <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener noreferrer">GNU GPL v3 or later</a>
 </footer>
 
 <dialog id="ensembl-dialog" aria-labelledby="ensembl-title">

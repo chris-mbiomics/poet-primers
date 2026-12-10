@@ -3,6 +3,12 @@
     pip install '.[server,desktop,bundle]'
     python packaging/build.py
 
+or, with the Miniforge environment (environment.yml, which also brings MAFFT):
+
+    miniforge3/bin/python packaging/build.py
+
+MAFFT is staged into build/mafft first (packaging/mafft.py) and bundled.
+
 Linux   -> dist/poet-primers-<version>-x86_64.AppImage
 Windows -> dist/poet-primers-<version>-windows-x64.exe
 macOS   -> dist/poet-primers-<version>-macos-<arch>.dmg
@@ -44,6 +50,11 @@ def version() -> str:
     from poet_primers import __version__
 
     return __version__
+
+
+def stage_mafft() -> None:
+    """MAFFT for the OligoN-Design tab, bundled from build/mafft (see packaging/mafft.py)."""
+    run(sys.executable, PACKAGING / "mafft.py")
 
 
 def pyinstaller() -> None:
@@ -129,6 +140,7 @@ def build_macos() -> Path:
 
 def main() -> None:
     DIST.mkdir(exist_ok=True)
+    stage_mafft()
     pyinstaller()
     if sys.platform == "win32":
         target = build_windows()

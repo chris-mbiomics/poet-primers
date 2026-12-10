@@ -8,6 +8,8 @@ from typing import Any
 from flask import Flask, render_template
 
 from .. import __version__
+from ..refdb import Registry
+from . import oligon_api  # noqa: F401 (registers the OligoN-Design routes)
 from .api import api
 
 #: Upper limit on submitted sequence length (bases).
@@ -18,7 +20,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     """Application factory."""
     app = Flask(__name__)
     app.config.update(
-        MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+        # Large enough for FASTA sets opened in the browser (OligoN-Design tab).
+        MAX_CONTENT_LENGTH=64 * 1024 * 1024,
         MAX_SEQUENCE_LENGTH=MAX_SEQUENCE_LENGTH,
         MAX_PAIRS=2000,
         DEGEPRIME_WORKERS=min(8, os.cpu_count() or 1),
@@ -26,6 +29,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     )
     if config:
         app.config.update(config)
+    if "REFERENCE_DBS" not in app.config:
+        app.config["REFERENCE_DBS"] = Registry()
 
     app.register_blueprint(api, url_prefix="/api")
 

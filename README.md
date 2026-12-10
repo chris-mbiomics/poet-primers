@@ -2,6 +2,7 @@
 
 Design PCR primers on your desktop or in your browser: standard PCR, bisulphite PCR, real-time
 PCR (qPCR) and sequencing, universal degenerate primers from an alignment,
+group-specific FISH probes and primers from 16S/18S databases,
 plus primer-dimer and hairpin screening of whole multiplex sets.
 
 Paste a sequence (or fetch one from Ensembl), say where the amplicon should
@@ -25,12 +26,14 @@ and give identical output. What changed is listed under
 - [Checking primers you already have](#checking-primers-you-already-have)
 - [Duplex Tm: DNA, RNA, hybrids, mismatches and inosine](#duplex-tm-dna-rna-hybrids-mismatches-and-inosine)
 - [Universal primers from an alignment (DegePrime)](#universal-primers-from-an-alignment-degeprime)
+- [Probes and primers for one group (OligoN-Design)](#probes-and-primers-for-one-group-oligon-design)
 - [Degenerate (wobble) primers](#degenerate-wobble-primers)
 - [Screening a multiplex set (AutoDimer)](#screening-a-multiplex-set-autodimer)
 - [Preferences](#preferences)
 - [Command line](#command-line)
 - [Differences from PerlPrimer](#differences-from-perlprimer)
 - [DegePrime details](#degeprime-details)
+- [OligoN-Design details](#oligon-design-details)
 - [For developers](#for-developers)
 - [Licence and credits](#licence-and-credits)
 
@@ -55,8 +58,8 @@ page. You don't need to install Python or anything else.
 
 Double-clicking opens POET in its own window. The same file also works as
 the [command line](#command-line) tool when you give it a command, for example
-`./poet-primers-2.2.0-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
-`poet-primers-2.2.0-windows-x64.exe serve --open` to use your browser instead.
+`./poet-primers-2.3.0-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
+`poet-primers-2.3.0-windows-x64.exe serve --open` to use your browser instead.
 
 ### Install with Python
 
@@ -282,6 +285,74 @@ This is a port of DegePrime by Hugerth et al.; see
 [DegePrime details](#degeprime-details) for how it works and where it
 differs.
 
+## Probes and primers for one group (OligoN-Design)
+
+DegePrime finds primers that match as many organisms as possible. The
+**OligoN-Design** tab does the opposite: it finds oligos that occur in most
+sequences of one group (a genus, a family, a clade) and in almost none of
+everything else, for FISH probes or group-specific PCR primers. The
+sequences need not be aligned; typically they are SSU rRNA (16S or 18S)
+from SILVA or PR2.
+
+1. **Choose the sequences.** Either pick a *reference database*, a FASTA
+   file on your computer listed in the configuration (see below), and type
+   the target group: every sequence whose header contains that text (e.g.
+   `Bifidobacterium`) is the target and all others the excluding set (or
+   those matching *Excluding set*). Taxon names from SILVA-style headers
+   are suggested as you type, and the tab shows how many sequences each set
+   has. Or choose *Two FASTA sets* and paste or open a target and an
+   excluding FASTA file.
+2. **Candidate search**: every k-mer of the target sequences of the given
+   *Lengths* (18 and 20 by default) is a candidate. It is kept if it occurs
+   in at least *Min. in target* (0.8 = 80 %) of the target sequences and at
+   most *Max. in excluding* (0.01) of the excluding ones. Tick the boxes to
+   give numbers of sequences instead of fractions.
+3. **Specificity and accessibility**: for every candidate POET counts the
+   excluding sequences it still matches with up to 1 or 2 substitutions,
+   insertions or deletions (*Edits tested*), and rates its binding site on
+   the rRNA accessibility map of *E. coli* 16S or *S. cerevisiae* 18S
+   (Behrens et al. 2003): classes I (brightest) to VI. Accessibility uses
+   MAFFT to place the oligos on the map, as OligoN-Design does; the
+   downloadable app includes MAFFT.
+4. Optionally **filter** the candidates (weakest class, brightness, GC,
+   regions such as V2 or V4, …) and run the **thorough test** on the best
+   ones: self-dimers, hairpins, the longest run of one base and wildcard
+   matches in the excluding set, with the matching taxa listed.
+5. Click **Find specific oligos**. Candidates are ranked by the mean rank of
+   their target coverage, excluding hits, near-matches and brightness
+   (OligoN-Design's choice; set your own columns, orders and weights under
+   *Ranking*). The plot shows the ranked oligos on the accessibility map.
+   Click a row to see the oligo (target sense, i.e. a forward primer) and
+   its reverse complement (the FISH probe or a reverse primer), both Tms,
+   the formamide concentration for 35 °C hybridisation and the thorough
+   test. *Primer analysis* and *Add to AutoDimer* take it to those tabs;
+   *Log*, *Best*, *Oligos* and *Probes* export OligoN-Design's tables and
+   FASTA files.
+
+For example, `Bifidobacterium` in a 1,572-sequence 16S database finds,
+among others, the binding site of the published genus probe Bif164
+(E. coli position 164) in about 10 s.
+
+**Reference databases** are FASTA files on your computer that POET reads
+directly from disk, so even large databases need no upload. List them in
+`databases.ini` in POET's configuration folder
+(`~/.config/poet-primers/` on Linux, `%APPDATA%\poet-primers\` on Windows,
+`~/Library/Application Support/poet-primers/` on macOS):
+
+```ini
+[databases]
+SILVA 138 SSU Ref NR99 = /data/silva/SILVA_138_SSURef_NR99_tax_silva.fasta
+HSI 16S + Zymo mock = /path/to/refDB.fasta
+```
+
+They can also be given with `poet-primers serve --reference-db NAME=PATH`
+or the `POET_REFERENCE_DBS` environment variable, and in the desktop app
+*Open database…* picks a file for the current session. The web interface
+only ever accepts database names from this list, never file paths.
+
+This is a port of OligoN-Design by Sandin et al. (2026); see
+[OligoN-Design details](#oligon-design-details).
+
 ## Degenerate (wobble) primers
 
 Universal and family-specific primers often carry wobble positions written
@@ -381,6 +452,18 @@ Screen a file of oligos (FASTA-style `>label` lines) with AutoDimer:
 ```bash
 .venv/bin/poet-primers autodimer primers.txt --score 7 --hairpin-score 4
 ```
+
+Design group-specific probes with OligoN-Design, from two FASTA files or a
+configured reference database (writes `PREFIX_log.tsv`,
+`PREFIX_candidates.fasta` and `PREFIX_best.tsv`, as `oligoNdesign` does):
+
+```bash
+.venv/bin/poet-primers oligon -t target.fasta -e excluding.fasta -o mygroup -g 16S
+.venv/bin/poet-primers oligon --database "HSI 16S + Zymo mock" --pattern Bifidobacterium -g 16S --thorough
+```
+
+`poet-primers oligon --self-test` runs a small example through MAFFT to
+check the installation.
 
 Run `poet-primers --help` or `poet-primers <command> --help` for all options.
 
@@ -499,6 +582,61 @@ Differences:
   reused the previous record's lineage).
 - The output adds the alignment column of each window, before trimming.
 
+## OligoN-Design details
+
+The OligoN-Design tab ports
+[OligoN-Design](https://github.com/MiguelMSandin/oligoN-design) 1.1.0
+(Sandin et al., *Mol Ecol Resour* 26:e70140, 2026) and the scripts of its
+`oligoNdesign` pipeline and thorough tests: `sequenceSelect` (target and
+excluding sets by header pattern), `findOligo` (candidate k-mers, their
+target and excluding hits, substitution mismatches, flank and centre
+counts, GC filter, OligoN's Tm and formamide estimate), `testOligo`
+(near-matches with insertions and deletions), `alignOligo` and `rateAccess`
+(accessibility on the maps of Behrens et al. 2003, *Appl Environ Microbiol*
+69:1748–1758), `filterLog`, `testThorough`, `selfDimer`, `hairPins` and
+`selectLog` (ranking). The tables keep OligoN-Design's column names, so
+exported logs read like the originals'. POET adds three columns: the
+nearest-neighbour Tm with the reaction conditions from *Preferences*
+(`Tm_NN`) and the most stable self-dimer ΔG of the oligo and of the probe
+(`dimer_dG`, `probe_dimer_dG`).
+
+`findOligo`, `selectLog`, `rateAccess` and `testThorough` are compared with
+the original scripts, and `testOligo` with `agrep`, in
+`tests/test_oligon.py` (set `OLIGON_DESIGN_DIR`, see
+[Testing](#testing)); the outputs are identical apart from the fixes below.
+
+Differences:
+
+- **No agrep**: `testOligo` counted near-matches with `agrep -c -k`. POET
+  finds the same matches (edit distance up to *k* anywhere in a sequence)
+  with a pigeonhole filter and Myers' bit-vector algorithm, and counts each
+  sequence once. agrep also counted matching FASTA header lines, and on
+  full-length 16S sequences `agrep -c` sometimes counts one more match than
+  the lines it prints (e.g. 61 vs 60). On a Bifidobacterium run, 29 of 1,480
+  counts were 1 higher in the original for that reason; all other columns of
+  the log were identical. Its input
+  is normalised like `findOligo`'s (upper case, gaps removed, U → T), and so
+  is `testThorough`'s.
+- **MAFFT optional**: accessibility runs `alignOligo`'s three MAFFT steps
+  when MAFFT is available (bundled in the app, `POET_MAFFT`, the
+  repository's Miniforge environment or `PATH`). Without it, each oligo is
+  placed through a banded alignment of a target sequence containing it to
+  the template, which is approximate, and the result says so.
+- **Ranking is numeric**: `selectLog` sorted the columns as text, so 10
+  hits ranked before 9.
+- **GC filter applied**: the `oligoNdesign` wrapper passed the GC range to
+  `findOligo` as `-c`, its centre option, so it had no effect.
+- **Centre counts**: `findOligo` checked centred mismatches against the
+  flank width; `testThorough` counted one-mismatch hits at position 2 under
+  two mismatches. Both are fixed.
+- **Regions** are listed along the oligo (rateAccess joined a set, so the
+  order varied between runs), and the region filter matches whole region
+  names (`filterLog`'s `C1` also matched `C10`). `filterLog`'s self-dimer and
+  hairpin limits, which it accepted but ignored, are applied.
+- Kept as written: target and excluding hits count k-mer occurrences (a
+  k-mer twice in one sequence counts twice), and IUPAC codes in the
+  sequences are matched literally.
+
 ## For developers
 
 ### Using POET as a Python library
@@ -531,13 +669,21 @@ src/poet_primers/
   degenerate.py  degenerate (IUPAC) primer pools, sequence logo data, inosine
   duplex.py      duplex Tm via Biopython: DNA/RNA hybrids, mismatches, inosine pairs
   universal.py   DegePrime port: alignment trimming, universal degenerate primers
+  oligon.py      OligoN-Design port: candidate search, near-match counts, filter, ranking
+  oligon_access.py   rRNA accessibility maps, MAFFT placement, consensus
+  oligon_thorough.py self-dimers, hairpins and wildcard matches (testThorough)
+  oligon_cli.py  `poet-primers oligon`
+  refdb.py       reference FASTA databases from databases.ini
   cli.py         command-line entry point (no command: desktop window)
   desktop.py     standalone desktop window (pywebview) for `serve --window`
   web/           Flask app factory, JSON API, template and static assets
   data/gcg.603   REBASE restriction enzyme database
-tests/           unit, API, PerlPrimer, DegePrime and NIST AutoDimer parity tests
-packaging/       PyInstaller spec, AppImage files, icons and build.py for the binaries
-tools/           Perl harness generator, NIST AutoDimer fixture fetcher, icon generator
+  data/access_16S.tsv, access_18S.tsv   accessibility maps (Behrens et al. 2003)
+tests/           unit, API, PerlPrimer, DegePrime, OligoN-Design and NIST AutoDimer parity tests
+packaging/       PyInstaller spec, AppImage files, icons, build.py and mafft.py for the binaries
+tools/           Perl harness generator, NIST AutoDimer fixture fetcher, icon generator,
+                 accessibility map extractor
+environment.yml  Miniforge environment (Python, MAFFT, original OligoN-Design, POET)
 ```
 
 ### Setup and checks
@@ -547,6 +693,19 @@ tools/           Perl harness generator, NIST AutoDimer fixture fetcher, icon ge
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy
 .venv/bin/pytest
+```
+
+Or use a Miniforge environment, which also brings MAFFT and the original
+OligoN-Design scripts. Install Miniforge into `miniforge3/` in the checkout
+without letting it change your shell profile (no `conda init`; keep the
+folder out of git with a `/miniforge3/` line in `.git/info/exclude`), then
+install the project environment into its base environment and call the
+tools by path:
+
+```bash
+bash Miniforge3-Linux-x86_64.sh -b -p miniforge3
+miniforge3/bin/mamba env update -p miniforge3 -f environment.yml
+miniforge3/bin/pytest
 ```
 
 ### Building the binaries
@@ -559,11 +718,19 @@ Each one has to be built on its own operating system:
 .venv/bin/python packaging/build.py
 ```
 
+or, with the Miniforge environment, `miniforge3/bin/python packaging/build.py`.
+The build bundles MAFFT for the OligoN-Design tab (`packaging/mafft.py`):
+on Linux from the Miniforge environment (or `POET_MAFFT_PREFIX`, or the
+system's), on macOS and Windows the official MAFFT 7.526 packages, downloaded
+and checked against pinned checksums. Bioconda has no MAFFT for those two.
+
 This writes `dist/poet-primers-<version>-x86_64.AppImage` on Linux (the AppImage
 bundles Qt WebEngine, and appimagetool is downloaded on first use),
 `dist/poet-primers-<version>-windows-x64.exe` on Windows and
 `dist/poet-primers-<version>-macos-<arch>.dmg` on macOS. The *Build binaries*
-GitHub Actions workflow builds all three on demand. Pushing a `v*` tag also
+GitHub Actions workflow builds all three on demand (Linux in the Miniforge
+environment, macOS and Windows with python.org Python) and runs
+`oligon --self-test` on each. Pushing a `v*` tag also
 attaches them to a GitHub Release. To redraw the icons, run
 `python tools/make_icons.py` (needs Pillow).
 
@@ -586,6 +753,16 @@ scripts when `DEGEPRIME_DIR` points to a checkout of
 DEGEPRIME_DIR=../DEGEPRIME .venv/bin/pytest tests/test_universal.py
 ```
 
+The OligoN-Design tests run `findOligo`, `selectLog`, `rateAccess` and
+`testThorough` (and `testOligo`, if `agrep` and `bc` are installed) when
+`OLIGON_DESIGN_DIR` points to its scripts: a checkout's `scripts/` folder, or
+the `bin/` of an environment with OligoN-Design installed. Without Biopython
+the tests supply a stand-in for the one function the scripts use.
+
+```bash
+OLIGON_DESIGN_DIR=miniforge3/bin miniforge3/bin/pytest tests/test_oligon.py
+```
+
 `tests/test_autodimer_nist.py` replays results recorded from the NIST
 AutoDimer web service (`tests/data/autodimer_nist.json`) offline. To record
 them again (this sends only the script's synthetic test sequences to NIST):
@@ -596,14 +773,21 @@ them again (this sends only the script's synthetic test sequences to NIST):
 
 ## Licence and credits
 
-POET is free software under the GNU General Public License, version 2
-or (at your option) any later version. See [LICENSE](LICENSE).
+POET is free software under the GNU General Public License, version 3
+or (at your option) any later version. See [LICENSE](LICENSE). PerlPrimer
+and DegePrime are licensed under the GPL version 2 or later and
+OligoN-Design under GPL version 3, so POET as a whole is GPL-3.0-or-later
+since version 2.3.0. The downloadable apps include MAFFT, which has its own
+BSD licence (`LICENSE-MAFFT` next to it).
 
 - Original PerlPrimer © 2003-2011 Owen Marshall.
 - Restriction enzyme data from [REBASE](http://rebase.neb.com/).
 - AutoDimer: P. M. Vallone and J. M. Butler, National Institute of Standards
   and Technology (NIST).
 - DegePrime © 2008-2013 Anders Andersson.
+- OligoN-Design: Miguel M. Sandin and co-authors (GPL-3.0).
+- rRNA accessibility maps: Behrens et al. 2003.
+- MAFFT © 2006 Kazutaka Katoh (BSD licence).
 - Marshall OJ. PerlPrimer: cross-platform, graphical primer design for
   standard, bisulphite and real-time PCR. *Bioinformatics* 2004
   20(15):2471-2472. [doi:10.1093/bioinformatics/bth254](https://doi.org/10.1093/bioinformatics/bth254)
@@ -614,6 +798,17 @@ or (at your option) any later version. See [LICENSE](LICENSE).
   primer design for broad-taxonomic-range PCR in microbial ecology studies.
   *Appl Environ Microbiol* 2014 80(16):5116-5123.
   [doi:10.1128/AEM.01403-14](https://doi.org/10.1128/AEM.01403-14)
+- Sandin MM, Walde M, Henry N, Berney C, Simon N, Forn I, Massana R,
+  Richter DJ. OligoN-design: A simple and versatile tool to design specific
+  probes and primers from large heterogeneous datasets. *Mol Ecol Resour*
+  2026 26(3):e70140. [doi:10.1111/1755-0998.70140](https://doi.org/10.1111/1755-0998.70140)
+- Behrens S, Rühland C, Inácio J, et al. In situ accessibility of
+  small-subunit rRNA of members of the domains *Bacteria*, *Archaea*, and
+  *Eucarya* to Cy3-labeled oligonucleotide probes. *Appl Environ Microbiol*
+  2003 69(3):1748-1758. [doi:10.1128/AEM.69.3.1748-1758.2003](https://doi.org/10.1128/AEM.69.3.1748-1758.2003)
+- Katoh K, Standley DM. MAFFT multiple sequence alignment software version 7:
+  improvements in performance and usability. *Mol Biol Evol* 2013
+  30(4):772-780. [doi:10.1093/molbev/mst010](https://doi.org/10.1093/molbev/mst010)
 - Roberts RJ, Vincze T, Posfai J, Macelis D. REBASE: a database for DNA
   restriction and modification: enzymes, genes and genomes. *Nucleic Acids
   Res* 2023 51(D1):D629-D630. [doi:10.1093/nar/gkac975](https://doi.org/10.1093/nar/gkac975)
