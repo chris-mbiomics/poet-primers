@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "poet-primers"
-version = "2.3.0"
+version = "2.3.1"
 description = "POET (Primer & Oligo Evaluation Toolkit): primer design for PCR, bisulphite PCR, real-time PCR and sequencing, multiplex dimer screening, degenerate primers and group-specific probes; started as a Python port of PerlPrimer"
 readme = "README.md"
 requires-python = ">=3.10"

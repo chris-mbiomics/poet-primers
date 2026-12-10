@@ -58,8 +58,8 @@ page. You don't need to install Python or anything else.
 
 Double-clicking opens POET in its own window. The same file also works as
 the [command line](#command-line) tool when you give it a command, for example
-`./poet-primers-2.3.0-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
-`poet-primers-2.3.0-windows-x64.exe serve --open` to use your browser instead.
+`./poet-primers-2.3.1-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
+`poet-primers-2.3.1-windows-x64.exe serve --open` to use your browser instead.
 
 ### Install with Python
 
@@ -777,7 +777,7 @@ POET is free software under the GNU General Public License, version 3
 or (at your option) any later version. See [LICENSE](LICENSE). PerlPrimer
 and DegePrime are licensed under the GPL version 2 or later and
 OligoN-Design under GPL version 3, so POET as a whole is GPL-3.0-or-later
-since version 2.3.0. The downloadable apps include MAFFT, which has its own
+since version 2.3.1. The downloadable apps include MAFFT, which has its own
 BSD licence (`LICENSE-MAFFT` next to it).
 
 - Original PerlPrimer © 2003-2011 Owen Marshall.
