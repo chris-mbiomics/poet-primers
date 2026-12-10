@@ -24,7 +24,7 @@ and give identical output. What changed is listed under
 - [Getting started](#getting-started)
 - [Designing primers](#designing-primers)
 - [Checking primers you already have](#checking-primers-you-already-have)
-- [Duplex Tm: DNA, RNA, hybrids and inosine](#duplex-tm-dna-rna-hybrids-and-inosine)
+- [Duplex Tm: DNA, RNA, hybrids, mismatches and inosine](#duplex-tm-dna-rna-hybrids-mismatches-and-inosine)
 - [Universal primers from an alignment (DegePrime)](#universal-primers-from-an-alignment-degeprime)
 - [Probes and primers for one group (OligoN-Design)](#probes-and-primers-for-one-group-oligon-design)
 - [Degenerate (wobble) primers](#degenerate-wobble-primers)
@@ -58,8 +58,8 @@ page. You don't need to install Python or anything else.
 
 Double-clicking opens POET in its own window. The same file also works as
 the [command line](#command-line) tool when you give it a command, for example
-`./poet-primers-2.2.0-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
-`poet-primers-2.2.0-windows-x64.exe serve --open` to use your browser instead.
+`./poet-primers-2.3.0-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
+`poet-primers-2.3.0-windows-x64.exe serve --open` to use your browser instead.
 
 ### Install with Python
 
@@ -178,20 +178,47 @@ length, GC, ΔH/ΔS/ΔG and every predicted primer-dimer, using the reaction
 conditions from *Preferences*. Use it to check primers from a paper or an
 older design before ordering.
 
-## Duplex Tm: DNA, RNA, hybrids and inosine
+## Duplex Tm: DNA, RNA, hybrids, mismatches and inosine
 
-The **Duplex Tm** tab gives the Tm, ΔG₃₇, ΔH and ΔS of one oligo bound to
-its fully complementary target, with a two-state melting curve. Pick the
-oligo and target chemistry (DNA/DNA, DNA/RNA, RNA/DNA or RNA/RNA); T and U
-are read according to the oligo's chemistry. Nearest-neighbour parameters:
+The **Duplex Tm** tab gives the Tm, ΔG₃₇, ΔH and ΔS of one oligo bound to a
+target strand, with a two-state melting curve. The nearest-neighbour
+calculation is [Biopython](https://biopython.org)'s
+`Bio.SeqUtils.MeltingTemp` (`Tm_NN`, `salt_correction`, `chem_correction`).
 
-| Duplex | Parameters |
+Pick each strand's chemistry with the **DNA**/**RNA** toggles; DNA is drawn
+in blue with a solid backbone, RNA in amber with a beaded one, in the form
+and in the results. T and U are read according to the oligo's chemistry.
+
+The **binding site** starts as the perfect complement. Click a target base
+to change it: introduce a mismatch (or a G·U wobble in RNA/RNA), leave the
+oligo's ends unpaired, or add a dangling target base past either end. Bulges
+are not supported. With a modified site the Tm tile shows the change against
+the perfect match, and the melting curve overlays both. In the API, send the
+site as `target`, read 3'→5': one base per oligo base, or two more for the
+dangling positions past the oligo's 5' and 3' ends, `-` for no base.
+
+| Duplex | Parameters (Biopython table) |
 | --- | --- |
-| DNA/DNA | SantaLucia (1998), the same as the rest of POET (1 M NaCl) |
-| RNA/RNA | Zuber et al. (2022), a refit of Xia et al. (1998) whose terminal A·U penalty depends on the neighbouring pair (1 M NaCl) |
-| DNA/RNA, RNA/DNA | Sugimoto et al. (1995), 1 M NaCl, or Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; both looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
-| Inosine in DNA/DNA | Watkins & SantaLucia (2005): I·C, I·A, I·T and I·G, internal positions only |
+| DNA/DNA | SantaLucia (1998) unified (`DNA_NN3`, the default and the same as the rest of POET), SantaLucia & Hicks (2004), Sugimoto et al. (1996) or Breslauer et al. (1986) |
+| DNA/DNA mismatches | Allawi & SantaLucia (1997-98) and Peyret et al. (1999) internal mismatches (`DNA_IMM1`), SantaLucia & Peyret (2001) terminal mismatches (`DNA_TMM1`), Bommarito et al. (2000) dangling ends (`DNA_DE1`) |
+| RNA/RNA | Chen et al. (2012) (`RNA_NN3`, the default, the only one with G·U wobble pairs), Xia et al. (1998) or Freier et al. (1986); Turner & Mathews (2010) dangling ends (`RNA_DE1`) |
+| DNA/RNA, RNA/DNA | Sugimoto et al. (1995) (`R_DNA_NN1`), 1 M NaCl, or Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; both looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
+| Inosine in DNA/DNA | Watkins & SantaLucia (2005) (in `DNA_IMM1`): I·C, I·A, I·T and I·G, internal positions only |
 | Inosine in RNA/RNA | Wright et al. (2018): I·C only, including terminal positions |
+
+Biopython only returns Tm, so POET recovers ΔH and ΔS from two salt-free
+`Tm_NN` evaluations at different strand concentrations, then applies the salt
+correction itself. Two tables are not in Biopython and are passed to `Tm_NN`
+as custom tables: Banerjee et al. (its end-dependent initiation does not fit
+Biopython's table format and is added afterwards) and Wright et al.'s I·C
+pairs (with their terminal I·C term). Biopython applies the initiation terms
+to the oligo's end bases even when they are mismatched or unpaired.
+
+Mismatch parameters cover single internal or terminal mismatches and one
+dangling base per end; adjacent mismatches have no parameters and are
+reported as such. RNA/RNA takes G·U wobbles (with Chen 2012), I·C pairs and
+dangling ends but no other mismatches; RNA/DNA hybrids take Watson-Crick
+pairs only.
 
 Pick the RNA/DNA set under *RNA/DNA parameters*. Banerjee et al. measured
 their table near physiological salt, where it predicts their hybrids to
@@ -202,18 +229,21 @@ outside 50–200 mM.
 
 Adjacent inosines and inosines in RNA/DNA hybrids have no parameters and are
 rejected. For DNA/DNA the table shows the result with every inosine facing
-C, A, T or G, and with two to six inosines the Tm range over every
-combination of opposing bases. RNA inosines can only face C, because the
-I·U parameters (Wright et al. 2007) are not openly available.
+C, A, T or G (keeping the rest of the binding site), and with two to six
+inosines the Tm range over every combination of opposing bases. *Inosine
+pairs with* sets the base facing every inosine; single ones can be changed
+in the binding site. RNA inosines can only face C, because the I·U
+parameters (Wright et al. 2007) are not openly available.
 
 The tab has its own oligo, Na⁺/K⁺, Mg²⁺, dNTP and DMSO fields (start from
 *Preferences*, or copy them again with *Use reaction conditions from
-Preferences*). Salt is corrected with the method chosen in *Preferences*;
-both methods were derived for DNA and are only an approximation for
-RNA-containing duplexes. DMSO lowers Tm by 0.6 °C per % (Primer3's default).
-Self-complementary DNA/DNA and RNA/RNA oligos use the symmetry correction and
-C_T instead of C_T/4, so their Tm can differ from *Primer analysis*, which
-keeps PerlPrimer's formula.
+Preferences*). Salt is corrected with the method chosen in *Preferences*:
+Biopython's method 5 (von Ahsen Na⁺ equivalent with SantaLucia's entropy
+term) or method 7 (Owczarzy 2008, falling back to 2004); both were derived
+for DNA and are only an approximation for RNA-containing duplexes. DMSO
+lowers Tm by 0.6 °C per % (Primer3's default). Self-complementary DNA/DNA
+and RNA/RNA oligos use the symmetry correction and C_T instead of C_T/4, so
+their Tm can differ from *Primer analysis*, which keeps PerlPrimer's formula.
 
 ## Universal primers from an alignment (DegePrime)
 
@@ -637,7 +667,7 @@ src/poet_primers/
   report.py      primer analysis, sequence maps, text reports
   autodimer.py   AutoDimer primer-dimer and hairpin screening of oligo sets
   degenerate.py  degenerate (IUPAC) primer pools, sequence logo data, inosine
-  duplex.py      Tm of DNA/DNA, RNA/RNA and RNA/DNA duplexes, inosine pairs
+  duplex.py      duplex Tm via Biopython: DNA/RNA hybrids, mismatches, inosine pairs
   universal.py   DegePrime port: alignment trimming, universal degenerate primers
   oligon.py      OligoN-Design port: candidate search, near-match counts, filter, ranking
   oligon_access.py   rRNA accessibility maps, MAFFT placement, consensus
@@ -747,7 +777,7 @@ POET is free software under the GNU General Public License, version 3
 or (at your option) any later version. See [LICENSE](LICENSE). PerlPrimer
 and DegePrime are licensed under the GPL version 2 or later and
 OligoN-Design under GPL version 3, so POET as a whole is GPL-3.0-or-later
-since version 2.2.0. The downloadable apps include MAFFT, which has its own
+since version 2.3.0. The downloadable apps include MAFFT, which has its own
 BSD licence (`LICENSE-MAFFT` next to it).
 
 - Original PerlPrimer © 2003-2011 Owen Marshall.

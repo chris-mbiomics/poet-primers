@@ -257,27 +257,48 @@
   <section class="panel" id="tab-duplex" data-mode="duplex" role="tabpanel" hidden>
     <form class="inputs" novalidate>
       <fieldset class="card">
-        <legend>Oligo (5′→3′)</legend>
+        <legend>Oligo and target</legend>
+        <label class="field"><span>Oligo (5′→3′)</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ATGCGTACGITAGCATGC"></label>
+        <input type="hidden" data-path="hybrid">
+        <div class="strand-picker" aria-label="Strand chemistry">
+          {% for role, ends, name in (("oligo", ("5′", "3′"), "Oligo"), ("target", ("3′", "5′"), "Target")) %}
+          <div class="strand-pick" data-strand="{{ role }}">
+            <span class="sp-name">{{ name }}</span>
+            <span class="sp-strand"><span class="sp-end">{{ ends[0] }}</span><span class="sp-line"></span><span class="sp-end">{{ ends[1] }}</span></span>
+            <span class="seg" role="radiogroup" aria-label="{{ name }} chemistry">
+              <button type="button" role="radio" class="chem-btn dna" data-chem="dna">DNA</button>
+              <button type="button" role="radio" class="chem-btn rna" data-chem="rna">RNA</button>
+            </span>
+          </div>
+          {% endfor %}
+        </div>
         <p class="help">A, C, G, T/U, and I for inosine (not at the ends or next to another I).</p>
-        <label class="field"><span>Oligo</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ATGCGTACGITAGCATGC"></label>
         <div class="grid two">
-          <label class="field">
-            <span>Duplex (oligo / target)</span>
-            <select data-path="hybrid">
-              <option value="dna/dna">DNA / DNA</option>
-              <option value="dna/rna">DNA / RNA</option>
-              <option value="rna/dna">RNA / DNA</option>
-              <option value="rna/rna">RNA / RNA</option>
+          <label class="field" data-params="dna/dna">
+            <span>DNA/DNA parameters</span>
+            <select data-path="dna_params">
+              <option value="santalucia1998">SantaLucia 1998 (unified)</option>
+              <option value="santalucia2004">SantaLucia &amp; Hicks 2004</option>
+              <option value="sugimoto1996">Sugimoto 1996</option>
+              <option value="breslauer1986">Breslauer 1986</option>
             </select>
           </label>
-          <label class="field" data-role="rna-dna-params" title="Sugimoto 1995 was measured in 1 M NaCl and is corrected for salt; Banerjee 2020 was measured in 100 mM NaCl and is best near that concentration" hidden>
+          <label class="field" data-params="rna/rna" title="Only Chen 2012 has G·U wobble parameters">
+            <span>RNA/RNA parameters</span>
+            <select data-path="rna_params">
+              <option value="chen2012">Chen 2012 (with G·U)</option>
+              <option value="xia1998">Xia 1998</option>
+              <option value="freier1986">Freier 1986</option>
+            </select>
+          </label>
+          <label class="field" data-params="hybrid" title="Sugimoto 1995 was measured in 1 M NaCl and is corrected for salt; Banerjee 2020 was measured in 100 mM NaCl and is best near that concentration">
             <span>RNA/DNA parameters</span>
             <select data-path="rna_dna_params">
               <option value="sugimoto1995">Sugimoto 1995 (1 M NaCl)</option>
               <option value="banerjee2020">Banerjee 2020 (100 mM NaCl)</option>
             </select>
           </label>
-          <label class="field" title="Base on the target strand opposite each inosine">
+          <label class="field" title="Base on the target strand opposite every inosine; change single ones in the binding site">
             <span>Inosine pairs with</span>
             <select data-path="opposite">
               <option value="C">C (most stable)</option>
@@ -452,7 +473,7 @@
       <fieldset class="card">
         <legend>Sequences</legend>
         <p class="help">Find oligos present in most target sequences and almost no others.</p>
-        <div class="seg" role="radiogroup" aria-label="Input">
+        <div class="src-toggle" role="radiogroup" aria-label="Input">
           <label><input type="radio" name="oligon-source" value="database" checked><span>Database</span></label>
           <label><input type="radio" name="oligon-source" value="fasta"><span>FASTA files</span></label>
         </div>

@@ -1,25 +1,27 @@
-"""Tests for DNA/RNA hybrid and inosine duplex thermodynamics."""
+"""Tests for duplex Tm (Biopython nearest-neighbour), binding sites and inosine."""
 
 from __future__ import annotations
 
 import random
 
 import pytest
+from Bio.SeqUtils import MeltingTemp
 
-from poet_primers import duplex
 from poet_primers.duplex import (
-    INOSINE_NN,
-    RNA_DNA,
     RNA_DNA_100MM,
     RNA_INOSINE_NN,
-    RNA_RNA,
+    BindingSiteError,
+    DnaParams,
     Hybrid,
+    PairKind,
     RnaDnaParams,
+    RnaParams,
     analyse_duplex,
+    complement_strand,
     duplex_thermo,
     is_self_complementary,
-    nearest_neighbour_sum,
     normalise,
+    parse_target,
 )
 from poet_primers.thermo import Conditions, SaltCorrection, thermodynamics
 
@@ -27,15 +29,28 @@ from .helpers import random_dna
 
 ONE_MOLAR = Conditions(oligo_nm=100_000, monovalent_mm=1000, mg_mm=0, dntp_mm=0)
 BANERJEE = RnaDnaParams.BANERJEE_2020
+SEQ = "ATGCGTACGTTAGCATGC"
 
 
-def test_dna_dna_matches_thermo() -> None:
+def site(oligo: str, hybrid: Hybrid = Hybrid.DNA_DNA, **changes: str) -> str:
+    """Perfect binding site (len + 2) with ``changes`` as {"p<column>": base}."""
+    target = list("-" + complement_strand(oligo, hybrid) + "-")
+    for key, base in changes.items():
+        target[int(key[1:])] = base
+    return "".join(target)
+
+
+@pytest.mark.parametrize("salt", list(SaltCorrection))
+def test_dna_dna_matches_thermo(salt: SaltCorrection) -> None:
+    # Biopython's DNA_NN3 is SantaLucia (1998), the table thermo uses.
     rng = random.Random(3)
-    for _ in range(50):
+    for _ in range(40):
         seq = random_dna(rng, rng.randint(12, 40))
         if is_self_complementary(seq, Hybrid.DNA_DNA):
             continue
-        cond = Conditions(oligo_nm=rng.uniform(50, 1000), mg_mm=rng.uniform(0, 5))
+        cond = Conditions(
+            oligo_nm=rng.uniform(50, 1000), mg_mm=rng.uniform(0, 5), salt_correction=salt
+        )
         ours = duplex_thermo(seq, Hybrid.DNA_DNA, cond)
         ref = thermodynamics(seq, cond)
         assert ours.tm == pytest.approx(ref.tm)
@@ -43,12 +58,120 @@ def test_dna_dna_matches_thermo() -> None:
         assert ours.ds == pytest.approx(ref.ds)
 
 
-def test_rna_rna_table_is_strand_symmetric() -> None:
-    # A step and its reverse complement describe the same duplex.
-    comp = str.maketrans("ACGU", "UGCA")
-    for step, values in RNA_RNA.items():
-        assert RNA_RNA[step.translate(comp)[::-1]] == values
-    assert len(RNA_DNA) == len(RNA_DNA_100MM) == 16
+@pytest.mark.parametrize(
+    ("target", "hybrid", "params", "saltcorr"),
+    [
+        ("", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_2004, 5),
+        ("-TACGCATGCTATCGTACG-", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 7),  # internal mismatch
+        ("ATACGCATGCAATCGTACGC", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 5),  # dangling ends
+        ("-AACGCATGCAATCGTACG-", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 5),  # terminal mismatch
+        ("", Hybrid.RNA_RNA, RnaParams.XIA_1998, 5),
+        ("-UACGCAUGCAAUCGUACG-", Hybrid.RNA_RNA, RnaParams.CHEN_2012, 7),
+    ],
+)
+def test_matches_biopython(target: str, hybrid: Hybrid, params: object, saltcorr: int) -> None:
+    salt = SaltCorrection.VON_AHSEN if saltcorr == 5 else SaltCorrection.OWCZARZY
+    cond = Conditions(oligo_nm=400, mg_mm=2, dntp_mm=0.8, salt_correction=salt)
+    oligo = normalise(SEQ, hybrid)
+    data = analyse_duplex(SEQ, hybrid, cond, params=params, target=target)  # type: ignore[arg-type]
+    c_seq = data.target.strip("-").replace("U", "T")
+    tables = {
+        DnaParams.SANTALUCIA_1998: MeltingTemp.DNA_NN3,
+        DnaParams.SANTALUCIA_2004: MeltingTemp.DNA_NN4,
+        RnaParams.XIA_1998: MeltingTemp.RNA_NN2,
+        RnaParams.CHEN_2012: MeltingTemp.RNA_NN3,
+    }
+    extra = {"de_table": MeltingTemp.RNA_DE1} if hybrid is Hybrid.RNA_RNA else {}
+    expected = MeltingTemp.Tm_NN(
+        oligo,
+        c_seq=c_seq,
+        shift=1 if data.target[0] != "-" else 0,
+        nn_table=tables[params],  # type: ignore[index]
+        dnac1=200,
+        dnac2=200,
+        Na=50,
+        Mg=2,
+        dNTPs=0.8,
+        saltcorr=saltcorr,
+        **extra,
+    )
+    assert data.thermo.tm == pytest.approx(expected)
+
+
+def test_mismatch_lowers_tm_and_reports_pairs() -> None:
+    data = analyse_duplex(SEQ, target=site(SEQ, p9="T"))  # G·T at oligo position 9
+    assert data.pairs[8] is PairKind.MISMATCH and data.mismatches == 1
+    assert data.perfect is not None and data.thermo.tm < data.perfect.tm - 3
+    assert len(data.perfect_curve) == len(data.curve)
+    assert data.curve[0].t == data.perfect_curve[0].t
+    assert "single-pair" in data.notes[0]
+    assert analyse_duplex(SEQ).perfect is None and analyse_duplex(SEQ).perfect_curve == ()
+
+
+def test_dangling_and_unpaired_ends() -> None:
+    perfect = analyse_duplex(SEQ).thermo.tm
+    dangling = analyse_duplex(SEQ, target=site(SEQ, p0="G", p19="C"))
+    assert dangling.thermo.tm > perfect  # dangling bases stack on the duplex
+    assert dangling.pairs == (PairKind.MATCH,) * len(SEQ)
+    tail = analyse_duplex(SEQ, target=site(SEQ, p1="-", p2="-"))
+    assert tail.pairs[:3] == (PairKind.UNPAIRED, PairKind.UNPAIRED, PairKind.MATCH)
+    assert tail.thermo.tm < perfect
+
+
+def test_short_target_is_padded() -> None:
+    target = complement_strand(SEQ, Hybrid.DNA_DNA)
+    assert parse_target(target, SEQ, Hybrid.DNA_DNA) == f"-{target}-"
+    assert parse_target(target.replace("T", "U"), SEQ, Hybrid.DNA_RNA) == f"-{target}-".replace(
+        "T", "U"
+    )
+
+
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ("ACGT", "needs 18 bases"),
+        ("-TACGCATG-AATCGTACG-", "Bulges"),
+        ("-" * 17 + "G", "At least 2"),
+        ("G--CGCATGCAATCGTACG-", "dangling target base needs"),
+        ("-TACGCATGCNATCGTACG-", "Not a target base"),
+        ("-TACGCATGCTTTCGTACG-", "not adjacent mismatches"),  # two adjacent mismatches
+    ],
+)
+def test_bad_binding_site(target: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        analyse_duplex(SEQ, target=target)
+
+
+def test_binding_site_error_names_columns() -> None:
+    # Adjacent G·T and T·T mismatches at oligo positions 10 and 11 (columns 10, 11).
+    with pytest.raises(BindingSiteError) as info:
+        analyse_duplex(SEQ, target=site(SEQ, p10="T", p11="T"))
+    assert info.value.columns == (10, 11)
+    rna = "GGUCGCAAGUCC"
+    with pytest.raises(BindingSiteError) as info:
+        analyse_duplex(rna, Hybrid.RNA_DNA, target=site(rna, Hybrid.RNA_DNA, p0="A", p3="C"))
+    assert info.value.columns == (0, 3)
+
+
+def test_rna_wobble_and_mismatches() -> None:
+    rna = "GGUCGCAAGUCC"
+    data = analyse_duplex(rna, Hybrid.RNA_RNA, target=site(rna, Hybrid.RNA_RNA, p2="U"))
+    assert data.pairs[1] is PairKind.WOBBLE and data.mismatches == 0
+    assert data.perfect is not None and data.thermo.tm < data.perfect.tm
+    with pytest.raises(ValueError, match="No Xia 1998 parameters"):
+        analyse_duplex(
+            rna, Hybrid.RNA_RNA, params=RnaParams.XIA_1998, target=site(rna, Hybrid.RNA_RNA, p2="U")
+        )
+    with pytest.raises(ValueError, match="G·U wobble"):
+        analyse_duplex(rna, Hybrid.RNA_RNA, target=site(rna, Hybrid.RNA_RNA, p4="A"))
+
+
+def test_hybrids_only_take_perfect_sites() -> None:
+    rna = "GGUCGCAAGUCC"
+    with pytest.raises(ValueError, match="Watson-Crick pairs"):
+        analyse_duplex(rna, Hybrid.RNA_DNA, target=site(rna, Hybrid.RNA_DNA, p3="C"))
+    with pytest.raises(ValueError, match="Watson-Crick pairs"):
+        analyse_duplex(rna, Hybrid.RNA_DNA, target=site(rna, Hybrid.RNA_DNA, p0="A"))
 
 
 # Watkins & SantaLucia (2005) Table 1: predicted dH and dS at 1 M NaCl.
@@ -63,35 +186,34 @@ def test_rna_rna_table_is_strand_symmetric() -> None:
     ],
 )
 def test_inosine_matches_published(seq: str, partner: str, dh: float, ds: float) -> None:
-    got_dh, got_ds = nearest_neighbour_sum(seq, Hybrid.DNA_DNA, [partner] * seq.count("I"))
-    assert got_dh == pytest.approx(dh, abs=0.05)
-    assert got_ds == pytest.approx(ds, abs=1.0)  # published dS values are rounded
-
-
-def test_inosine_table_covers_every_context() -> None:
-    for a in "ACGT":
-        for x in "ACGT":
-            comp = a.translate(str.maketrans("ACGT", "TGCA"))
-            assert f"{a}I/{comp}{x}" in INOSINE_NN
-            assert f"{a}{x}/{comp}I" in INOSINE_NN
+    got = analyse_duplex(seq, conditions=ONE_MOLAR, opposite=partner).thermo
+    assert got.dh == pytest.approx(dh, abs=0.05)
+    # Published dS are rounded; the salt term is zero at 1 M.
+    assert got.ds == pytest.approx(ds, abs=1.0)
 
 
 def test_inosine_stability_order() -> None:
     # I.C > I.A > I.T > I.G on average (Watkins & SantaLucia 2005).
     data = analyse_duplex("ATGCGTACGITAGCATGC", conditions=ONE_MOLAR)
-    tms = {p.base: p.thermo.dg37 for p in data.partners}
-    assert tms["C"] < tms["G"]
+    dgs = {p.base: p.thermo.dg37 for p in data.partners}
+    assert dgs["C"] < dgs["G"]
     assert data.thermo == data.partners[0].thermo
-    assert data.target[9] == "C"
+    assert data.target[10] == "C" and data.pairs[9] is PairKind.INOSINE
+    assert data.perfect is None  # an inosine pair is not a mismatch
 
 
-def test_inosine_combinations() -> None:
-    data = analyse_duplex("ACGTIACGTIACGT", opposite="A")
-    assert data.inosines == 2
-    assert data.combinations == 16
+def test_inosine_partners_follow_the_binding_site() -> None:
+    oligo = "ACGTIACGTIACGT"
+    data = analyse_duplex(oligo, opposite="A")
+    assert data.inosines == 2 and data.combinations == 16
     assert data.combination_tm is not None
     tms = [p.thermo.tm for p in data.partners]
     assert data.combination_tm.min <= min(tms) and data.combination_tm.max >= max(tms)
+    # One inosine facing T, the other G: the partner rows keep a mismatch elsewhere.
+    mixed = analyse_duplex(oligo, target=site(oligo, p5="T", p10="G", p3="T"))
+    assert mixed.mismatches == 1
+    plain = analyse_duplex(oligo, target=site(oligo, p3="T"))
+    assert mixed.partners[0].thermo == plain.thermo
 
 
 @pytest.mark.parametrize(
@@ -111,31 +233,24 @@ def test_invalid(seq: str, hybrid: Hybrid, message: str) -> None:
         normalise(seq, hybrid)
 
 
+def test_params_must_match_hybrid() -> None:
+    with pytest.raises(ValueError, match="do not apply"):
+        analyse_duplex("ACGTACGT", Hybrid.RNA_RNA, params=DnaParams.SANTALUCIA_1998)
+
+
 def test_chemistry_and_target_strand() -> None:
     assert normalise("acgt u", Hybrid.RNA_DNA) == "ACGUU"
     assert normalise("ACGU", Hybrid.DNA_RNA) == "ACGT"
     data = analyse_duplex("AACG", Hybrid.DNA_RNA)
-    assert data.target == "UUGC"
+    assert data.target == "-UUGC-"
 
 
 def test_hybrid_orientation() -> None:
     # rUU/dAA (-11.5) is not rAA/dTT (-7.8): a DNA oligo AA pairs with RNA UU.
-    dna_oligo, _ = nearest_neighbour_sum("AA", Hybrid.DNA_RNA, ())
-    rna_oligo, _ = nearest_neighbour_sum("AA", Hybrid.RNA_DNA, ())
-    assert dna_oligo == pytest.approx(1.9 - 11.5)
-    assert rna_oligo == pytest.approx(1.9 - 7.8)
-
-
-def test_rna_rna_end_terms() -> None:
-    # Zuber et al. (2022): self-complementary ACGU has A·U ends on C·G/G·C
-    # penultimate pairs: init + AC + CG + GU + 2 x (AU end on CG) + symmetry.
-    dh, ds = nearest_neighbour_sum("ACGU", Hybrid.RNA_RNA, ())
-    assert dh == pytest.approx(4.66 - 11.98 - 9.61 - 11.98 + 2 * 3.17)
-    assert ds == pytest.approx(1.78 - 31.37 - 23.46 - 31.37 + 2 * 8.79 - 1.38)
-    # AAGC: A·U end on A·U at the 5' end, G·C at the 3' end (no end term).
-    dh, ds = nearest_neighbour_sum("AAGC", Hybrid.RNA_RNA, ())
-    assert dh == pytest.approx(4.66 - 7.44 - 9.34 - 16.52 + 4.36)
-    assert ds == pytest.approx(1.78 - 20.98 - 23.66 - 42.13 + 13.35)
+    dna_oligo = duplex_thermo("AA", Hybrid.DNA_RNA, ONE_MOLAR)
+    rna_oligo = duplex_thermo("AA", Hybrid.RNA_DNA, ONE_MOLAR)
+    assert dna_oligo.dh == pytest.approx(1.9 - 11.5)
+    assert rna_oligo.dh == pytest.approx(1.9 - 7.8)
 
 
 # Banerjee et al. (2020/2021 correction) Table 1: RNA strand, predicted
@@ -152,51 +267,39 @@ def test_rna_rna_end_terms() -> None:
     ],
 )
 def test_banerjee_matches_published(rna: str, dg: float, tm: float) -> None:
+    assert len(RNA_DNA_100MM) == 16
     cond = Conditions(oligo_nm=8000, monovalent_mm=100, mg_mm=0, dntp_mm=0)
-    data = analyse_duplex(rna, Hybrid.RNA_DNA, cond, rna_dna=BANERJEE)
+    data = analyse_duplex(rna, Hybrid.RNA_DNA, cond, params=BANERJEE)
     assert data.thermo.dg37 == pytest.approx(dg, abs=0.06)
     assert data.thermo.tm == pytest.approx(tm, abs=0.1)
     assert data.notes == ()
     # The same duplex from the DNA strand's side.
     dna = rna.replace("U", "T").translate(str.maketrans("ACGT", "TGCA"))[::-1]
-    other = analyse_duplex(dna, Hybrid.DNA_RNA, cond, rna_dna=BANERJEE)
+    other = analyse_duplex(dna, Hybrid.DNA_RNA, cond, params=BANERJEE)
     assert other.thermo.tm == pytest.approx(data.thermo.tm)
 
 
 def test_owczarzy_relative_to_reference_salt() -> None:
-    # Owczarzy at 100 mM Na+ only is the identity for the 100 mM table, and
-    # matches thermo for DNA/DNA.
+    # Owczarzy at 100 mM Na+ only is the identity for the 100 mM table.
     kw = {"oligo_nm": 8000, "monovalent_mm": 100, "mg_mm": 0, "dntp_mm": 0}
     owc = Conditions(salt_correction=SaltCorrection.OWCZARZY, **kw)
-    plain = duplex_thermo("GGUCGC", Hybrid.RNA_DNA, Conditions(**kw), rna_dna=BANERJEE)
-    assert duplex_thermo("GGUCGC", Hybrid.RNA_DNA, owc, rna_dna=BANERJEE).tm == pytest.approx(
+    plain = duplex_thermo("GGUCGC", Hybrid.RNA_DNA, Conditions(**kw), params=BANERJEE)
+    assert duplex_thermo("GGUCGC", Hybrid.RNA_DNA, owc, params=BANERJEE).tm == pytest.approx(
         plain.tm
     )
-    seq = "ATGCGTACGTTAGCATGC"
-    pcr = Conditions(salt_correction=SaltCorrection.OWCZARZY)
-    assert duplex_thermo(seq, Hybrid.DNA_DNA, pcr).tm == pytest.approx(thermodynamics(seq, pcr).tm)
-    assert analyse_duplex(seq, conditions=pcr).salt_correction is SaltCorrection.OWCZARZY
 
 
 def test_banerjee_salt_note() -> None:
-    data = analyse_duplex("GGUCGCAAGU", Hybrid.RNA_DNA, ONE_MOLAR, rna_dna=BANERJEE)
-    assert data.rna_dna_params is BANERJEE
+    data = analyse_duplex("GGUCGCAAGU", Hybrid.RNA_DNA, ONE_MOLAR, params=BANERJEE)
+    assert data.params is BANERJEE
     assert "100 mM" in data.notes[0]
-    assert analyse_duplex("GGUCGCAAGU", Hybrid.RNA_DNA).rna_dna_params is not BANERJEE
-    assert analyse_duplex("GGTCGCAAGT").rna_dna_params is None
+    assert analyse_duplex("GGUCGCAAGU", Hybrid.RNA_DNA).params is RnaDnaParams.SUGIMOTO_1995
+    assert analyse_duplex("GGTCGCAAGT").params is DnaParams.SANTALUCIA_1998
 
 
 # Wright et al. (2018) Table 1: predicted dH, dS and Tm (1 M NaCl, 0.1 mM)
 # of RNA duplexes with an I·C pair, computed with the Xia et al. (1998)
-# Watson-Crick parameters and a single terminal A·U penalty.
-XIA_1998 = duplex._pairs("""
-    AA -6.82 -19.0   UU -6.82 -19.0   AU -9.38 -26.7   UA -7.69 -20.5
-    CA -10.44 -26.9  UG -10.44 -26.9  GU -11.40 -29.5  AC -11.40 -29.5
-    CU -10.48 -27.1  AG -10.48 -27.1  GA -12.44 -32.5  UC -12.44 -32.5
-    CG -10.64 -26.7  GC -14.88 -36.9  GG -13.39 -32.7  CC -13.39 -32.7
-""")
-
-
+# Watson-Crick parameters (Biopython's RNA_NN2).
 @pytest.mark.parametrize(
     ("seq", "dh", "ds", "tm"),
     [
@@ -207,14 +310,8 @@ XIA_1998 = duplex._pairs("""
         ("IAGCGC", -60.7, -168.3, 47.2),
     ],
 )
-def test_rna_inosine_matches_published(
-    monkeypatch: pytest.MonkeyPatch, seq: str, dh: float, ds: float, tm: float
-) -> None:
-    monkeypatch.setattr(duplex, "RNA_RNA", XIA_1998)
-    monkeypatch.setattr(duplex, "RNA_RNA_INIT", (3.61, -1.5))
-    monkeypatch.setattr(duplex, "RNA_RNA_AU_END_ON_AU", (3.72, 10.5))
-    monkeypatch.setattr(duplex, "RNA_RNA_AU_END_ON_CG", (3.72, 10.5))
-    got = duplex_thermo(seq, Hybrid.RNA_RNA, ONE_MOLAR, ["C"])
+def test_rna_inosine_matches_published(seq: str, dh: float, ds: float, tm: float) -> None:
+    got = duplex_thermo(seq, Hybrid.RNA_RNA, ONE_MOLAR, params=RnaParams.XIA_1998)
     assert got.dh == pytest.approx(dh, abs=0.15)
     assert got.ds == pytest.approx(ds, abs=0.15)
     assert got.tm == pytest.approx(tm, abs=0.6)  # published values are rounded
@@ -224,10 +321,12 @@ def test_rna_inosine_partners() -> None:
     assert len(RNA_INOSINE_NN) == 8
     data = analyse_duplex("GCAICGC", Hybrid.RNA_RNA)
     assert [p.base for p in data.partners] == ["C"]
-    assert data.target == "CGUCGCG"
+    assert data.target == "-CGUCGCG-"
     assert analyse_duplex("ICGCGC", Hybrid.RNA_RNA).inosines == 1  # terminal I·C is allowed
     with pytest.raises(ValueError, match="only exist for I·C"):
         analyse_duplex("GCAICGC", Hybrid.RNA_RNA, opposite="A")
+    with pytest.raises(ValueError, match="No Chen 2012 parameters"):
+        analyse_duplex("GCAICGC", Hybrid.RNA_RNA, target="CGUAGCG")
 
 
 def test_self_complementary_uses_full_concentration() -> None:
@@ -235,11 +334,13 @@ def test_self_complementary_uses_full_concentration() -> None:
     assert data.self_complementary
     point = min(data.curve, key=lambda p: abs(p.t - data.thermo.tm))
     assert point.fraction == pytest.approx(0.5, abs=0.05)
+    # With a mismatch the strands are no longer identical.
+    assert not analyse_duplex("GCGCATGCGC", target=site("GCGCATGCGC", p5="G")).self_complementary
 
 
 def test_dmso_and_curve() -> None:
-    plain = analyse_duplex("ATGCGTACGTTAGCATGC")
-    dmso = analyse_duplex("ATGCGTACGTTAGCATGC", dmso_percent=5)
+    plain = analyse_duplex(SEQ)
+    dmso = analyse_duplex(SEQ, dmso_percent=5)
     assert dmso.thermo.tm == pytest.approx(plain.thermo.tm - 3)
     for data in (plain, dmso):
         fractions = [p.fraction for p in data.curve]

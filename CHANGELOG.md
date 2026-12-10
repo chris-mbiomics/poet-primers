@@ -3,7 +3,7 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [2.2.0] - 2026-12-07
+## [2.3.0] - 2026-12-10
 
 ### Added
 
@@ -36,6 +36,39 @@ All notable changes to POET are listed here. Versions follow
 - The request size limit is 64 MB (was 8 MB), for FASTA sets opened in the
   browser.
 - The Linux build uses the Miniforge environment.
+- Fractions are entered and shown as percentages (GC content, presence in
+  the target and excluded sets, DegePrime occupancy and coverage), with a
+  % / sequences switch where both make sense. Number fields have minimum and
+  maximum values, and help texts are shorter.
+
+## [2.2.0] - 2026-12-07
+
+### Changed
+
+- Duplex Tm now uses Biopython (`Bio.SeqUtils.MeltingTemp`) for the
+  nearest-neighbour Tm, salt and DMSO corrections; Biopython is a new
+  dependency. DNA/DNA results are unchanged (same SantaLucia 1998 table).
+  RNA/RNA defaults to Chen et al. (2012) instead of Zuber et al. (2022);
+  Xia et al. (1998) and Freier et al. (1986) are also available, as are
+  SantaLucia & Hicks (2004), Sugimoto (1996) and Breslauer (1986) for
+  DNA/DNA. Banerjee et al. (2020) and the RNA I·C pairs are kept.
+- Duplex Tm: the oligo and target chemistry are chosen with DNA/RNA toggles,
+  and DNA (blue, solid backbone) and RNA (amber, beaded backbone) strands
+  are drawn distinctly throughout.
+
+### Added
+
+- Duplex Tm: editable binding site. Click a target base to introduce a
+  mismatch or G·U wobble, leave the oligo's ends unpaired or add a dangling
+  base; the Tm is compared with the perfect match and both melting curves
+  are drawn. API: `target`, `dna_params` and `rna_params` request fields;
+  `pairs`, `mismatches`, `complement`, `perfect`, `perfect_curve` and
+  `params` in the response (replacing `rna_dna_params`).
+- Duplex Tm: a binding site the parameters don't cover no longer clears the
+  results. The site stays editable with a warning, the bases involved are
+  outlined, the last valid results are shown greyed out, and the change can
+  be undone or the outlined bases set back to the perfect match. The API
+  error lists the offending target positions as `columns`.
 
 ## [2.1.1] - 2026-12-02
 
@@ -105,6 +138,8 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.3.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/chris-mbiomics/poet-primers/compare/v2.0.2...v2.0.3
