@@ -1911,8 +1911,8 @@
     ["Map pos.", "@template", "num", "Start position on the E. coli / S. cerevisiae template"],
     ["Brightness", "average_brightness", "pct0", "Mean relative brightness on the accessibility map"],
     ["Class", "class", "cls", "Accessibility class, I (brightest) to VI"],
-    ["Dimers", "self-dimer_count", "num", "Self-dimer configurations (testThorough)"],
-    ["Hairpins", "hairpin_count", "num", "Hairpin stems (testThorough)"],
+    ["Dimers", "self-dimer_count", "num", "Self-dimers scoring at least the minimum (AutoDimer)"],
+    ["Hairpins", "hairpin_count", "num", "Hairpins scoring at least the minimum (AutoDimer)"],
     ["Run", "max_consecutive", "num", "Longest run of one base"],
     ["1 wild.", "mismatch1_thorough", "num", "Excluding sequences matched with 1 wildcard position (testThorough)"],
     ["2 wild.", "mismatch2_thorough", "num", "Excluding sequences matched with 2 wildcard positions (testThorough)"],
@@ -2545,19 +2545,18 @@
     function thoroughHtml(t) {
       if (!t) return "";
       const parts = [];
-      if (t.self_dimers) {
-        parts.push(`<div><h3>Self-dimers ≥ ${escapeHtml(result.request.settings.thorough_settings?.self_dimer ?? 5)} bp: ${t.self_dimers.count}</h3>${t.self_dimers.diagrams
+      // AutoDimer hits: lineup, score and ΔG, the strongest (most negative ΔG) first.
+      const hits = (list, label, min) => {
+        const sorted = [...list].sort((x, y) => (x.dg ?? 0) - (y.dg ?? 0) || y.score - x.score);
+        return `<div><h3>${label} (score ≥ ${escapeHtml(min)}): ${list.length}</h3>${sorted
           .slice(0, 6)
-          .map((d) => `<pre>${escapeHtml(d.join("\n"))}</pre>`)
-          .join("")}${t.self_dimers.diagrams.length > 6 ? `<p class="muted">… ${t.self_dimers.diagrams.length - 6} more</p>` : ""}</div>`);
-      }
-      if (t.hairpins) {
-        const seq = result.selected.sequence;
-        parts.push(`<div><h3>Hairpins: ${t.hairpins.count}</h3>${t.hairpins.highlights
-          .slice(0, 6)
-          .map((h) => `<pre>${escapeHtml(seq)}\n${escapeHtml(h)}</pre>`)
-          .join("")}</div>`);
-      }
+          .map((h) => `<p class="muted">Score ${h.score} · ΔG ${h.dg == null ? "> 0" : `${fmt(h.dg, 2)} kcal/mol`}${h.loop ? ` · ${h.loop}-base loop` : ""}</p><pre>${escapeHtml(h.lineup)}</pre>`)
+          .join("")}${list.length > 6 ? `<p class="muted">… ${list.length - 6} more</p>` : ""}</div>`;
+      };
+      const ts = result.request?.settings?.thorough_settings ?? {};
+      const dflt = state.defaults.oligon.thorough_settings;
+      if (t.self_dimers) parts.push(hits(t.self_dimers, "Self-dimers", ts.self_dimer ?? dflt.self_dimer));
+      if (t.hairpins) parts.push(hits(t.hairpins, "Hairpins", ts.hairpin ?? dflt.hairpin));
       const mm = t.mismatches
         .map((m) => {
           const taxa = taxonSummary(m.identities);

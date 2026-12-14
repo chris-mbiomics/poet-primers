@@ -316,8 +316,9 @@ from SILVA or PR2.
    downloadable app includes MAFFT.
 4. Optionally **filter** the candidates (weakest class, brightness, GC,
    regions such as V2 or V4, …) and run the **thorough test** on the best
-   ones: self-dimers, hairpins, the longest run of one base and wildcard
-   matches in the excluding set, with the matching taxa listed.
+   ones: self-dimers and hairpins (screened with AutoDimer, as in the
+   AutoDimer tab), the longest run of one base and wildcard matches in the
+   excluding set, with the matching taxa listed.
 5. Click **Find specific oligos**. Candidates are ranked by the mean rank of
    their target coverage, excluding hits, near-matches and brightness
    (OligoN-Design's choice; set your own columns, orders and weights under
@@ -598,7 +599,7 @@ target and excluding hits, substitution mismatches, flank and centre
 counts, GC filter, OligoN's Tm and formamide estimate), `testOligo`
 (near-matches with insertions and deletions), `alignOligo` and `rateAccess`
 (accessibility on the maps of Behrens et al. 2003, *Appl Environ Microbiol*
-69:1748–1758), `filterLog`, `testThorough`, `selfDimer`, `hairPins` and
+69:1748–1758), `filterLog`, `testThorough` and
 `selectLog` (ranking). The tables keep OligoN-Design's column names, so
 exported logs read like the originals'. POET adds three columns: the
 Tm of the probe on the target strand (`Tm_NN`) and the most stable
@@ -643,12 +644,17 @@ Differences:
   order varied between runs), and the region filter matches whole region
   names (`filterLog`'s `C1` also matched `C10`). `filterLog`'s self-dimer and
   hairpin limits, which it accepted but ignored, are applied.
-- **Defaults**: oligo lengths 18–23 (OligoN-Design: 18 and 20), and the
-  thorough test's self-dimer and hairpin minimums are 7 and 4 paired bases,
-  the AutoDimer tab's default scores. `testThorough`'s 5 and 3 are reached
-  by 99 % and 80 % of random 18–23-mers (7 and 4: 86 % and 27 %). The
-  counts still follow `testThorough` (paired bases, mismatches not
-  subtracted), so they are not AutoDimer scores.
+- **Defaults**: oligo lengths 18–23 (OligoN-Design: 18 and 20).
+- **Self-dimers and hairpins by AutoDimer**: `testThorough`'s `selfDimer`
+  and `hairPins` counted any alignment with at least *n* paired bases,
+  however many mismatches lay between them, and any stem whose reverse
+  complement occurs downstream; with their defaults (5 and 3) 99 % and 80 %
+  of random 18–23-mers were flagged. The thorough test now screens each
+  oligo with AutoDimer (score = matches − mismatches, hairpins with 4- or
+  5-base loops) at the AutoDimer tab's default minimums, 7 and 4, which flag
+  7 % and 5 % of random 18–23-mers. `self-dimer_count` and `hairpin_count`
+  keep their names and count the AutoDimer hits; the details show each
+  hit's alignment, score and ΔG.
 - Kept as written: target and excluding hits count k-mer occurrences (a
   k-mer twice in one sequence counts twice), and IUPAC codes in the
   sequences are matched literally.

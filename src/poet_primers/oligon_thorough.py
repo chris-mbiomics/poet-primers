@@ -1,15 +1,16 @@
 """Thorough tests of candidate oligos: OligoN-Design's ``testThorough`` and helpers.
 
-Ports ``testThorough``, ``selfDimer`` and ``hairPins``.
-
-``testThorough`` (Sandin et al. 2026; GPL-3.0) counts simple self-dimers
-(stretches of at least *n* complementary bases when the oligo is laid
-against its own reverse), hairpins (a stretch whose reverse complement occurs
-further downstream), the longest run of one base, and how many excluding
+``testThorough`` (Sandin et al. 2026; GPL-3.0) counts self-dimers and
+hairpins, the longest run of one base, and how many excluding
 sequences an oligo still matches when 1, 2, … positions may be any base
 (regular expressions with ``.``, or ``.{0,2}`` for inner positions when
 indels are allowed, so a position may also be deleted or followed by an
 insertion).
+
+Self-dimers and hairpins are screened with AutoDimer (``autodimer.py``)
+instead of testThorough's ``selfDimer`` and ``hairPins``, which counted any
+alignment with *n* paired bases however many mismatches lay between them and
+so flagged nearly every oligo.
 """
 
 from __future__ import annotations
@@ -19,9 +20,15 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from .sequence import reverse_complement_iupac as reverse_complement
-
-_PAIRS = {("A", "T"), ("T", "A"), ("C", "G"), ("G", "C")}
+from .autodimer import (
+    AutoDimerSettings,
+    Dimer,
+    Hairpin,
+    Oligo,
+    normalise,
+    screen_dimers,
+    screen_hairpins,
+)
 
 _IUPAC_REGEX = {
     "R": "(A|G)",
@@ -38,69 +45,20 @@ _IUPAC_REGEX = {
 
 
 # --------------------------------------------------------------------------
-# selfDimer, hairPins, max consecutive bases
+# Self-dimers and hairpins (AutoDimer), max consecutive bases
 # --------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class SelfDimers:
-    count: int
-    diagrams: tuple[tuple[str, str, str], ...] = ()
+def self_dimers(sequence: str, min_score: int) -> tuple[Dimer, ...]:
+    """AutoDimer self-dimers of the oligo scoring at least ``min_score`` (matches - mismatches)."""
+    settings = AutoDimerSettings(min_score=min_score)
+    return tuple(screen_dimers([Oligo("oligo", normalise(sequence))], settings).hits)
 
 
-def self_dimers(sequence: str, bases: int) -> SelfDimers:
-    """``selfDimerCount``: offsets at which ≥ ``bases`` positions pair with the reversed oligo."""
-    length = len(sequence)
-    pad = "-" * (length - bases)
-    aligned = pad + sequence + pad
-    iterations = len(aligned) - length + 1
-    reverse = sequence[::-1]
-    count = 0
-    diagrams: list[tuple[str, str, str]] = []
-    for i in range(iterations):
-        check = "-" * i + reverse + "-" * (iterations - i - 1)
-        marks = ["|" if (a, b) in _PAIRS else " " for a, b in zip(aligned, check, strict=False)]
-        paired = marks.count("|")
-        if paired >= bases:
-            count += 1
-            begin = min(i, length - bases)
-            end = max(i + length, (length - bases) + length)
-            diagrams.append(
-                (
-                    "5' " + aligned[begin:end] + " 3'",
-                    "   " + "".join(marks)[begin:end] + "   ",
-                    "3' " + check[begin:end] + " 5'",
-                )
-            )
-    return SelfDimers(count, tuple(diagrams))
-
-
-@dataclass(frozen=True)
-class Hairpins:
-    count: int
-    highlights: tuple[str, ...] = ()
-
-
-def hairpins(sequence: str, bases: int) -> Hairpins:
-    """``hairPinCount``: stems of ≥ ``bases`` whose reverse complement lies downstream."""
-    length = len(sequence)
-    stems: list[str] = []
-    highlights: list[str] = []
-    for kmer in range(length, bases - 1, -1):
-        for p in range(length):
-            stem = sequence[p : p + kmer]
-            rest = sequence[p + kmer :]
-            rc = reverse_complement(stem)
-            if rc in rest and not any(stem in s for s in stems):
-                stems.append(stem)
-                first = sequence.find(stem)
-                forward = range(first, first + len(stem))
-                back = p + kmer + rest.find(rc)
-                reverse = range(back, back + len(rc))
-                highlights.append(
-                    "".join("*" if i in forward or i in reverse else "-" for i in range(length))
-                )
-    return Hairpins(len(stems), tuple(highlights))
+def hairpins(sequence: str, min_score: int) -> tuple[Hairpin, ...]:
+    """AutoDimer hairpins (4- or 5-base loops) scoring at least ``min_score``."""
+    settings = AutoDimerSettings(hairpin_min_score=min_score)
+    return tuple(screen_hairpins([Oligo("oligo", normalise(sequence))], settings).hits)
 
 
 def max_consecutive(sequence: str) -> int:
@@ -202,14 +160,14 @@ class MismatchHits:
 class ThoroughSettings:
     """``testThorough`` options.
 
-    ``self_dimer``/``hairpin``: minimum base pairs (0 skips the test);
+    ``self_dimer``/``hairpin``: minimum AutoDimer score (matches minus
+    mismatches; 0 skips the test), as in the AutoDimer tab;
     ``mismatches``: e.g. ``"1 2"`` or ``"0-3"`` (``"0"`` skips the search);
     ``flank``/``centre``: bases (or a fraction of the length below 1) for the
     flank/centre counts, 0 for none; ``indels``: inner wildcards may also be
     deleted or followed by one inserted base.
     """
 
-    # The AutoDimer tab's default scores; testThorough's 5 and 3 flag nearly every oligo.
     self_dimer: int = 7
     hairpin: int = 4
     consecutives: bool = True
@@ -221,8 +179,8 @@ class ThoroughSettings:
 
     def __post_init__(self) -> None:
         for label, v in (
-            ("Self-dimer minimum", self.self_dimer),
-            ("Hairpin minimum", self.hairpin),
+            ("Self-dimer score", self.self_dimer),
+            ("Hairpin score", self.hairpin),
             ("Flank", self.flank),
             ("Centre", self.centre),
         ):
@@ -232,8 +190,8 @@ class ThoroughSettings:
 
 @dataclass(frozen=True)
 class ThoroughResult:
-    self_dimers: SelfDimers | None
-    hairpins: Hairpins | None
+    self_dimers: tuple[Dimer, ...] | None
+    hairpins: tuple[Hairpin, ...] | None
     max_consecutive: int | None
     mismatches: tuple[MismatchHits, ...] = field(default=())
 

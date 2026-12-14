@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from poet_primers import oligon_access, oligon_thorough
+from poet_primers.autodimer import AutoDimerSettings, Oligo, screen_dimers
 from poet_primers.duplex import DnaParams, Hybrid, RnaDnaParams, analyse_duplex
 from poet_primers.oligon import (
     AccessSettings,
@@ -204,10 +205,16 @@ def test_count_approximate_counts_exact_hits_too() -> None:
 
 
 def test_self_dimers_and_hairpins() -> None:
-    assert self_dimers("GAATTC", 4).count == 1  # palindrome pairs fully at offset 0
-    assert self_dimers("AAAAAA", 3).count == 0
-    hp = hairpins("GGGAAAACCC", 3)
-    assert hp.count == 1 and hp.highlights == ("***----***",)
+    # AutoDimer screens, as in the AutoDimer tab.
+    oligo = "GAATTCGAATTCAAGG"
+    expected = screen_dimers([Oligo("oligo", oligo)], AutoDimerSettings(min_score=7)).hits
+    assert self_dimers(oligo, 7) == tuple(expected) and expected
+    assert all(d.self_dimer and d.score >= 7 for d in expected)
+    assert self_dimers("AAAAAAAAAAAAAAAAAA", 3) == ()
+    assert self_dimers("GAATTCNNGAATTC", 7)  # degenerate bases read as N
+    hp = hairpins("GGGGGCAAAAGCCCCC", 4)
+    assert hp and all(h.score >= 4 for h in hp)
+    assert hairpins("AAAAAAAAAAAAAAAAAA", 4) == ()
     assert max_consecutive("ACGGGTTA") == 3
 
 
@@ -725,12 +732,10 @@ def test_parity_test_thorough(tmp_path: Path, seed: int) -> None:
     expected = _read_tsv(tmp_path / "table.tsv")
     names = [f"e{i}" for i in range(len(excluding))]
     pairs = list(zip(names, excluding, strict=True))
-    s = ThoroughSettings(self_dimer=5, hairpin=3, mismatches="1 2", flank=3, centre=4)
+    # Self-dimers and hairpins come from AutoDimer, so only the rest is compared.
+    s = ThoroughSettings(self_dimer=0, hairpin=0, mismatches="1 2", flank=3, centre=4)
     for row, oligo in zip(expected, oligos, strict=True):
         res = oligon_thorough.thorough(oligo, pairs, s)
-        assert res.self_dimers is not None and res.hairpins is not None
-        assert int(row["self-dimer_count"]) == res.self_dimers.count
-        assert int(row["hairpin_count"]) == res.hairpins.count
         assert int(row["max_consecutive"]) == res.max_consecutive
         for h in res.mismatches:
             assert int(row[f"mismatch{h.mismatches}_thorough"]) == h.hits

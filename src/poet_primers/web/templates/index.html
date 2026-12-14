@@ -599,8 +599,8 @@
           <summary>Settings</summary>
           <div class="grid">
             {{ num("settings.max_thorough", "Candidates", "1", 1, max=500) }}
-            {{ num("settings.thorough_settings.self_dimer", "Self-dimer min. (bp)", "1", 0, max=30, hint="0 = off") }}
-            {{ num("settings.thorough_settings.hairpin", "Hairpin min. (bp)", "1", 0, max=30, hint="0 = off") }}
+            {{ num("settings.thorough_settings.self_dimer", "Min. dimer score", "1", 0, max=30, hint="AutoDimer score (matches minus mismatches); 0 = off") }}
+            {{ num("settings.thorough_settings.hairpin", "Min. hairpin score", "1", 0, max=30, hint="AutoDimer score (matches minus mismatches); 0 = off") }}
             {{ edits("settings.thorough_settings.mismatches", "Wildcards, up to", [("0", "off"), ("1", "1"), ("1 2", "2"), ("1 2 3", "3")], "Match the excluding set with this many wildcard positions. Each level from 1 up gets its own column") }}
             {{ num("settings.thorough_settings.flank", "Within ends (nt)", "1", 0, max=30) }}
             {{ num("settings.thorough_settings.centre", "Within centre (nt)", "1", 0, max=30) }}

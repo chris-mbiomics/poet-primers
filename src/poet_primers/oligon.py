@@ -1230,9 +1230,9 @@ def _thorough_columns(s: ThoroughSettings) -> list[str]:
 def _thorough_values(res: ThoroughResult, s: ThoroughSettings, n_exc: int) -> dict[str, Value]:
     out: dict[str, Value] = {}
     if res.self_dimers is not None:
-        out["self-dimer_count"] = res.self_dimers.count
+        out["self-dimer_count"] = len(res.self_dimers)
     if res.hairpins is not None:
-        out["hairpin_count"] = res.hairpins.count
+        out["hairpin_count"] = len(res.hairpins)
     if res.max_consecutive is not None:
         out["max_consecutive"] = res.max_consecutive
     for h in res.mismatches:
