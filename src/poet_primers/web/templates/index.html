@@ -612,6 +612,63 @@
         </details>
       </fieldset>
       <fieldset class="card">
+        <legend>Melting temperature</legend>
+        <p class="help" data-role="tm-summary"></p>
+        <details class="advanced" data-role="tm-expert">
+          <summary>Expert options</summary>
+          <input type="hidden" data-path="settings.tm.hybrid">
+          <div class="strand-picker" aria-label="Strand chemistry">
+            {% for role, ends, name in (("oligo", ("5′", "3′"), "Probe"), ("target", ("3′", "5′"), "Target")) %}
+            <div class="strand-pick" data-strand="{{ role }}">
+              <span class="sp-name">{{ name }}</span>
+              <span class="sp-strand"><span class="sp-end">{{ ends[0] }}</span><span class="sp-line"></span><span class="sp-end">{{ ends[1] }}</span></span>
+              <span class="seg" role="radiogroup" aria-label="{{ name }} chemistry">
+                <button type="button" role="radio" class="chem-btn dna" data-chem="dna">DNA</button>
+                <button type="button" role="radio" class="chem-btn rna" data-chem="rna">RNA</button>
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+          <p class="help">The probe is the reverse complement of the oligo; the target is the database strand (rRNA for FISH probes, DNA for PCR primers).</p>
+          <div class="grid two">
+            <label class="field" data-params="dna/dna">
+              <span>DNA/DNA parameters</span>
+              <select data-path="settings.tm.dna_params">
+                <option value="santalucia1998">SantaLucia 1998 (unified)</option>
+                <option value="santalucia2004">SantaLucia &amp; Hicks 2004</option>
+                <option value="sugimoto1996">Sugimoto 1996</option>
+                <option value="breslauer1986">Breslauer 1986</option>
+              </select>
+            </label>
+            <label class="field" data-params="rna/rna">
+              <span>RNA/RNA parameters</span>
+              <select data-path="settings.tm.rna_params">
+                <option value="chen2012">Chen 2012 (with G·U)</option>
+                <option value="xia1998">Xia 1998</option>
+                <option value="freier1986">Freier 1986</option>
+              </select>
+            </label>
+            <label class="field" data-params="hybrid" title="Sugimoto 1995 was measured in 1 M NaCl and is corrected for salt; Banerjee 2020 was measured in 100 mM NaCl and is best near that concentration">
+              <span>RNA/DNA parameters</span>
+              <select data-path="settings.tm.rna_dna_params">
+                <option value="banerjee2020">Banerjee 2020 (100 mM NaCl)</option>
+                <option value="sugimoto1995">Sugimoto 1995 (1 M NaCl)</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid">
+            {{ num("settings.tm.conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
+            {{ num("settings.tm.conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
+            {{ num("settings.tm.conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
+            {{ num("settings.tm.conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
+            {{ num("settings.tm.dmso_percent", "DMSO (%)", "any", 0, max=20) }}
+          </div>
+          <div class="row">
+            <button type="button" class="btn ghost small" data-action="oligon-tm-prefs" title="Copy oligo, salt and dNTP concentrations from Preferences">Use reaction conditions from Preferences</button>
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
         <legend>Ranking</legend>
         <div class="grid">
           {{ num("settings.rank.number", "Best oligos", "1", 1, max=100) }}

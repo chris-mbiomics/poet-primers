@@ -1899,7 +1899,7 @@
     ["Len.", "length", "num", ""],
     ["GC", "GC", "pct", "GC content"],
     ["Tm", "Tm", "fixed1", "OligoN-Design's Tm (GC formula, °C)"],
-    ["Tm NN", "Tm_NN", "fixed1", "Nearest-neighbour Tm with the conditions from Preferences (°C)"],
+    ["Tm NN", "Tm_NN", "fixed1", "Nearest-neighbour Tm of the probe on the target, as in the Duplex Tm tab (°C)"],
     ["F35t", "F35t", "fixed1", "Formamide (%) for hybridisation at 35 °C, from OligoN-Design's Tm"],
     ["Target", "hitsT_prop", "pct", "Fraction of target sequences containing the oligo (occurrences)"],
     ["Excl.", "hitsE", "num", "Exact occurrences in the excluding set"],
@@ -2203,10 +2203,16 @@
       $('[data-role="source-database"]', panel).hidden = kind !== "database";
       $('[data-role="source-fasta"]', panel).hidden = kind !== "fasta";
     };
-    const defaults = () => ({
-      source: { database: "", patterns: [], excluding_patterns: [], target: "", excluding: "" },
-      settings: clone(state.defaults.oligon),
-    });
+    // Tm concentrations start from Preferences, as in the Duplex Tm tab.
+    const prefsConditions = () => {
+      const { oligo_nm, monovalent_mm, mg_mm, dntp_mm } = state.prefs.conditions;
+      return { oligo_nm, monovalent_mm, mg_mm, dntp_mm };
+    };
+    const defaults = () => {
+      const settings = clone(state.defaults.oligon);
+      settings.tm.conditions = prefsConditions();
+      return { source: { database: "", patterns: [], excluding_patterns: [], target: "", excluding: "" }, settings };
+    };
     const save = () => {
       const values = readForm(form);
       for (const k of ["target", "excluding"]) if (values.source[k].length > OLIGON_SAVE_LIMIT) values.source[k] = "";
@@ -2251,8 +2257,46 @@
       const { settings } = defaults();
       settings.access.gene = field(panel, "settings.access.gene").value;
       fillForm(form, { settings });
+      syncTm();
       save();
     });
+
+    // Melting temperature: probe/target chemistry toggles, the parameter set
+    // that applies, and a one-line summary above the (collapsed) expert options.
+    const tmHybrid = field(panel, "settings.tm.hybrid");
+    const tmBox = $('[data-role="tm-expert"]', panel);
+    const chemName = { dna: "DNA", rna: "RNA" };
+    const syncTm = () => {
+      if (!/^(dna|rna)\/(dna|rna)$/.test(tmHybrid.value)) tmHybrid.value = state.defaults.oligon.tm.hybrid;
+      const [pc, tc] = chemOf(tmHybrid.value);
+      $$(".strand-pick", tmBox).forEach((row) => {
+        const chem = row.dataset.strand === "oligo" ? pc : tc;
+        row.dataset.chem = chem;
+        $$(".chem-btn", row).forEach((b) => b.setAttribute("aria-checked", String(b.dataset.chem === chem)));
+      });
+      const kind = pc === tc ? tmHybrid.value : "hybrid";
+      $$("[data-params]", tmBox).forEach((el) => (el.hidden = el.dataset.params !== kind));
+      const params = $(`[data-params="${kind}"] select`, tmBox);
+      $('[data-role="tm-summary"]', panel).textContent =
+        `Tm of the ${chemName[pc]} probe on the ${chemName[tc]} target (${params.selectedOptions[0]?.textContent.replace(/ \(.*\)$/, "") ?? ""} parameters), ` +
+        "with the nearest-neighbour method of the Duplex Tm tab.";
+    };
+    $$(".strand-pick", tmBox).forEach((row) =>
+      $$(".chem-btn", row).forEach((button) =>
+        button.addEventListener("click", () => {
+          const [pc, tc] = chemOf(tmHybrid.value);
+          tmHybrid.value = row.dataset.strand === "oligo" ? `${button.dataset.chem}/${tc}` : `${pc}/${button.dataset.chem}`;
+          syncTm();
+          save();
+        }),
+      ),
+    );
+    $$("[data-params] select", tmBox).forEach((el) => el.addEventListener("change", syncTm));
+    $('[data-action="oligon-tm-prefs"]', panel).addEventListener("click", () => {
+      fillForm(form, { settings: { tm: { conditions: prefsConditions() } } });
+      save();
+    });
+    syncTm();
 
     // The select lists the databases, then (below a separator) "Add database…".
     const addChosen = () => dbSelect.selectedOptions[0]?.hasAttribute("data-add") ?? false;
@@ -2361,6 +2405,9 @@
         sourceKind() === "database"
           ? { database: values.source.database, patterns: values.source.patterns, excluding_patterns: values.source.excluding_patterns }
           : { target: values.source.target, excluding: values.source.excluding };
+      // The salt correction method is a global preference, as for the Duplex Tm tab.
+      const saltCorrection = state.prefs.conditions.salt_correction ?? state.defaults.conditions.salt_correction;
+      settings.tm = { ...settings.tm, conditions: { ...settings.tm?.conditions, salt_correction: saltCorrection } };
       return { source, settings, conditions: state.prefs.conditions };
     }
 
@@ -2539,6 +2586,10 @@
       const probe = v.revCom;
       const pos = result.template ? v[result.template] : null;
       const tm = (x) => (x == null ? "—" : `${fmt(x, 1)} °C`);
+      const tmLabel = (t) => {
+        const [pc, tc] = chemOf(t?.hybrid ?? state.defaults.oligon.tm.hybrid);
+        return `${pc.toUpperCase()} probe on ${tc.toUpperCase()}`;
+      };
       box.innerHTML = `
         <div class="detail-head"><h2>${escapeHtml(c.identifier)}</h2>
           <span class="muted">${c.rank != null ? `rank ${c.rank}` : c.passed_filter ? "not ranked" : "filtered out"}${pos != null ? ` · ${result.gene === "18S" ? "S. cerevisiae" : "E. coli"} position ${pos}` : ""}${v.region ? ` · ${escapeHtml(v.region)}` : ""}</span>
@@ -2552,7 +2603,7 @@
         <div class="tiles">
           ${tile("Target coverage", `${(v.hitsT_prop * 100).toFixed(1)}%`, `${v.hitsT.toLocaleString()} occurrences in ${result.data.target_sequences.toLocaleString()} sequences`)}
           ${tile("Excluding hits", v.hitsE.toLocaleString(), [1, 2, 3, 4].filter((k) => v[`mismatch${k}_indel`] != null).map((k) => `≤${k} edit${k > 1 ? "s" : ""}: ${v[`mismatch${k}_indel`]}`).join(" · ") || "exact matches")}
-          ${tile("Tm", tm(v.Tm_NN), `GC formula ${tm(v.Tm)}`)}
+          ${tile("Tm", tm(v.Tm_NN), `${tmLabel(result.request?.settings?.tm)} · GC formula ${tm(v.Tm)}`)}
           ${tile("Formamide", v.F35t == null ? "—" : `${fmt(v.F35t, 1)} %`, "at 35 °C")}
           ${v.class ? tile("Accessibility", `<span class="class-chip cls-${escapeHtml(v.class)}">${escapeHtml(v.class)}</span> ${Math.round(v.average_brightness * 100)}%`, `brightness ${Math.round(v.average_min_brightness * 100)}–${Math.round(v.average_max_brightness * 100)}%`) : ""}
           ${tile("Self-dimer ΔG", v.dimer_dG == null ? "—" : `${fmt(v.dimer_dG, 2)}`, `kcal/mol; probe ${v.probe_dimer_dG == null ? "—" : fmt(v.probe_dimer_dG, 2)}`)}

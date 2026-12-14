@@ -601,9 +601,14 @@ counts, GC filter, OligoN's Tm and formamide estimate), `testOligo`
 69:1748–1758), `filterLog`, `testThorough`, `selfDimer`, `hairPins` and
 `selectLog` (ranking). The tables keep OligoN-Design's column names, so
 exported logs read like the originals'. POET adds three columns: the
-nearest-neighbour Tm with the reaction conditions from *Preferences*
-(`Tm_NN`) and the most stable self-dimer ΔG of the oligo and of the probe
-(`dimer_dG`, `probe_dimer_dG`).
+Tm of the probe on the target strand (`Tm_NN`) and the most stable
+self-dimer ΔG of the oligo and of the probe (`dimer_dG`, `probe_dimer_dG`).
+`Tm_NN` is calculated as in the *Duplex Tm* tab: by default a DNA probe on
+rRNA with the RNA/DNA parameters of Banerjee et al. 2020, at the oligo, salt
+and dNTP concentrations from *Preferences*. *Melting temperature → Expert
+options* (collapsed) switches the probe or target to DNA or RNA (e.g. DNA/DNA
+for PCR primers), picks other parameter tables, and sets the concentrations
+and DMSO. `Tm` keeps `findOligo`'s GC formula.
 
 `findOligo`, `selectLog`, `rateAccess` and `testThorough` are compared with
 the original scripts, and `testOligo` with `agrep`, in

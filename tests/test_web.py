@@ -57,6 +57,8 @@ def test_defaults(client: FlaskClient) -> None:
     assert data["autodimer"]["hairpin_min_score"] == 4
     assert data["oligon"]["find"]["lengths"] == "18-23"
     assert data["oligon"]["find"]["mismatches"] == "0"  # oligoNdesign tests indels instead
+    assert data["oligon"]["tm"]["hybrid"] == "dna/rna"
+    assert data["oligon"]["tm"]["rna_dna_params"] == "banerjee2020"
 
 
 def test_features(client: FlaskClient, seq: str) -> None:
@@ -525,6 +527,12 @@ def test_oligon_design_from_database(oligon_client: FlaskClient) -> None:
     first = data["candidates"][0]
     assert {"identifier", "sequence", "values", "rank", "passed_filter"} <= set(first)
     assert "mismatch1_indel" in data["columns"] and "Tm_NN" in data["columns"]
+    # Tm settings change the probe Tm (DNA probe on RNA, Banerjee 2020, by default).
+    dna = {**body, "settings": {**body["settings"], "tm": {"hybrid": "dna/dna"}}}
+    status, data2 = post(oligon_client, "/oligon", dna)
+    assert status == 200, data2
+    tms = [c["values"]["Tm_NN"] for c in data["candidates"]]
+    assert tms != [c["values"]["Tm_NN"] for c in data2["candidates"]]
 
 
 def test_oligon_design_from_fasta(client: FlaskClient) -> None:
