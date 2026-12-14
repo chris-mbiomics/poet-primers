@@ -3,6 +3,31 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-14
+
+### Fixed
+
+- OligoN-Design: the desktop app no longer crashes when a large database is
+  selected and a broad group (e.g. *Escherichia*) is typed. Taxon suggestions
+  are now an in-page list, filtered on the entry under the cursor (so several
+  comma-separated patterns work), at most 200 rows and scrollable.
+
+### Changed
+
+- OligoN-Design: `Tm_NN` is the Tm of the probe (the oligo's reverse
+  complement) on the database strand, calculated as in the *Duplex Tm* tab: a
+  DNA probe on rRNA with Banerjee et al. 2020's RNA/DNA parameters by default.
+  An *Expert options* card has a collapsed *Melting temperature* section to
+  switch probe or target to DNA or RNA, choose other parameter tables, and set
+  concentrations and DMSO.
+- OligoN-Design: the thorough test screens self-dimers and hairpins with
+  AutoDimer (score = matches − mismatches, minimums 7 and 4 as in the
+  AutoDimer tab). testThorough's checks flagged nearly every oligo.
+  `self-dimer_count` and `hairpin_count` keep their names; the details show
+  each hit's alignment, score and ΔG.
+- OligoN-Design: oligo lengths default to `18-23` (was `18,20`). Saved forms
+  that still hold the old default are updated; other values are kept.
+
 ## [2.4.0] - 2026-12-10
 
 ### Added
@@ -187,6 +212,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.4.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.2...v2.4.0
 [2.3.2]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.2.0...v2.3.1
