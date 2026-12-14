@@ -2211,6 +2211,7 @@
       const values = readForm(form);
       for (const k of ["target", "excluding"]) if (values.source[k].length > OLIGON_SAVE_LIMIT) values.source[k] = "";
       values.kind = sourceKind();
+      values.version = 2;
       storageSet(OLIGON_KEY, values);
     };
     const updateCounts = () => {
@@ -2225,7 +2226,18 @@
     initial.settings.access.gene = "16S";
     fillForm(form, initial);
     const saved = storageGet(OLIGON_KEY);
-    if (saved && typeof saved === "object") fillForm(form, saved);
+    if (saved && typeof saved === "object") {
+      // Forms saved without a version carry the old defaults (lengths 18,20; thorough
+      // self-dimer 5, hairpin 3): move those, and only those, to the new ones.
+      if (!(saved.version >= 2) && saved.settings) {
+        const { find, thorough_settings: th } = saved.settings;
+        const now = state.defaults.oligon;
+        if (find && canonicalLengths(String(find.lengths ?? "")) === "18,20") find.lengths = now.find.lengths;
+        if (th && Number(th.self_dimer) === 5) th.self_dimer = now.thorough_settings.self_dimer;
+        if (th && Number(th.hairpin) === 3) th.hairpin = now.thorough_settings.hairpin;
+      }
+      fillForm(form, saved);
+    }
     const lengthsField = field(panel, "settings.find.lengths");
     lengthsField.value = canonicalLengths(lengthsField.value);
     lengthsField.addEventListener("change", () => (lengthsField.value = canonicalLengths(lengthsField.value)));

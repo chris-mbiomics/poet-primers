@@ -303,7 +303,7 @@ from SILVA or PR2.
    has. Or choose *Two FASTA sets* and paste or open a target and an
    excluding FASTA file.
 2. **Candidate search**: every k-mer of the target sequences of the given
-   *Lengths* (18 and 20 by default) is a candidate. It is kept if it occurs
+   *Lengths* (18 to 23 by default) is a candidate. It is kept if it occurs
    in at least *Min. in target* (0.8 = 80 %) of the target sequences and at
    most *Max. in excluding* (0.01) of the excluding ones. Tick the boxes to
    give numbers of sequences instead of fractions.
@@ -638,6 +638,12 @@ Differences:
   order varied between runs), and the region filter matches whole region
   names (`filterLog`'s `C1` also matched `C10`). `filterLog`'s self-dimer and
   hairpin limits, which it accepted but ignored, are applied.
+- **Defaults**: oligo lengths 18–23 (OligoN-Design: 18 and 20), and the
+  thorough test's self-dimer and hairpin minimums are 7 and 4 paired bases,
+  the AutoDimer tab's default scores. `testThorough`'s 5 and 3 are reached
+  by 99 % and 80 % of random 18–23-mers (7 and 4: 86 % and 27 %). The
+  counts still follow `testThorough` (paired bases, mismatches not
+  subtracted), so they are not AutoDimer scores.
 - Kept as written: target and excluding hits count k-mer occurrences (a
   k-mer twice in one sequence counts twice), and IUPAC codes in the
   sequences are matched literally.

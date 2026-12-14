@@ -703,7 +703,7 @@ def test_parity_test_thorough(tmp_path: Path, seed: int) -> None:
     expected = _read_tsv(tmp_path / "table.tsv")
     names = [f"e{i}" for i in range(len(excluding))]
     pairs = list(zip(names, excluding, strict=True))
-    s = ThoroughSettings(mismatches="1 2", flank=3, centre=4)
+    s = ThoroughSettings(self_dimer=5, hairpin=3, mismatches="1 2", flank=3, centre=4)
     for row, oligo in zip(expected, oligos, strict=True):
         res = oligon_thorough.thorough(oligo, pairs, s)
         assert res.self_dimers is not None and res.hairpins is not None

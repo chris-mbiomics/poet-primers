@@ -234,7 +234,7 @@ class FindSettings:
     that many terminal/central bases (a fraction of the length below 1).
     """
 
-    lengths: str = "18,20"
+    lengths: str = "18-23"
     min_target: float = 0.8
     min_target_absolute: bool = False
     max_excluding: float = 0.01

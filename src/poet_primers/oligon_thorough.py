@@ -209,8 +209,9 @@ class ThoroughSettings:
     deleted or followed by one inserted base.
     """
 
-    self_dimer: int = 5
-    hairpin: int = 3
+    # The AutoDimer tab's default scores; testThorough's 5 and 3 flag nearly every oligo.
+    self_dimer: int = 7
+    hairpin: int = 4
     consecutives: bool = True
     mismatches: str = "1 2"
     flank: float = 0.0
