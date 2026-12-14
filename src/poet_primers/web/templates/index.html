@@ -486,14 +486,13 @@
           <div class="grid two">
             <label class="field" title="Sequences whose header contains this text; separate several with commas">
               <span>Target group</span>
-              <input type="text" data-path="source.patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="e.g. Bifidobacterium">
+              <input type="text" data-path="source.patterns" data-type="list" spellcheck="false" autocomplete="off" placeholder="e.g. Bifidobacterium">
             </label>
             <label class="field" title="Leave empty to use every other sequence">
               <span>Exclude</span>
-              <input type="text" data-path="source.excluding_patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="all others">
+              <input type="text" data-path="source.excluding_patterns" data-type="list" spellcheck="false" autocomplete="off" placeholder="all others">
             </label>
           </div>
-          <datalist id="oligon-taxa"></datalist>
           <p class="help" data-role="selection-count"></p>
         </div>
         <div data-role="source-fasta" hidden>

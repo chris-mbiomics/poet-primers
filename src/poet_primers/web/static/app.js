@@ -2065,13 +2065,123 @@
     });
   }
 
+  // Suggestions for a comma-separated list input, shown in a scrollable list
+  // under it. (A native <datalist> with tens of thousands of taxa crashed the
+  // desktop window's popup.) Filters on the entry under the caret, prefix
+  // matches first, and renders at most SUGGEST_LIMIT rows.
+  const SUGGEST_LIMIT = 200;
+  let suggestCount = 0;
+  function attachSuggest(input, getItems) {
+    const list = document.createElement("ul");
+    list.className = "suggest";
+    list.id = `suggest-${++suggestCount}`;
+    list.setAttribute("role", "listbox");
+    list.hidden = true;
+    input.after(list);
+    input.parentElement.classList.add("has-suggest");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", list.id);
+    input.setAttribute("aria-expanded", "false");
+    let matches = [];
+    let active = -1;
+
+    const entry = () => {
+      const v = input.value;
+      const caret = input.selectionStart ?? v.length;
+      const start = caret > 0 ? v.lastIndexOf(",", caret - 1) + 1 : 0;
+      const comma = v.indexOf(",", caret);
+      const end = comma < 0 ? v.length : comma;
+      return { start, end, text: v.slice(start, end).trim().toLowerCase() };
+    };
+    const setActive = (i) => {
+      $(".active", list)?.classList.remove("active");
+      active = i;
+      const li = list.children[i];
+      if (!li) return input.removeAttribute("aria-activedescendant");
+      li.classList.add("active");
+      li.scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", li.id);
+    };
+    const close = () => {
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      setActive(-1);
+    };
+    const open = (all = false) => {
+      const q = entry().text;
+      const items = getItems();
+      if ((!q && !all) || !items.length) return close();
+      const starts = [];
+      const contains = [];
+      for (const it of items) {
+        const at = q ? it.lower.indexOf(q) : 0;
+        if (at === 0) starts.push(it);
+        else if (at > 0) contains.push(it);
+      }
+      matches = starts.concat(contains);
+      if (!matches.length) return close();
+      const shown = matches.slice(0, SUGGEST_LIMIT);
+      list.innerHTML =
+        shown
+          .map(
+            (it, i) =>
+              `<li role="option" id="${list.id}-${i}" data-i="${i}" title="${escapeHtml(it.name)}">` +
+              `<span class="name">${escapeHtml(it.name)}</span><span class="n">${it.sequences.toLocaleString()}</span></li>`,
+          )
+          .join("") +
+        (matches.length > shown.length
+          ? `<li class="more">${(matches.length - shown.length).toLocaleString()} more: keep typing to narrow down</li>`
+          : "");
+      list.hidden = false;
+      list.scrollTop = 0;
+      input.setAttribute("aria-expanded", "true");
+      setActive(-1);
+    };
+    const pick = (i) => {
+      const it = matches[i];
+      if (!it) return;
+      const { start, end } = entry();
+      const head = start > 0 ? `${input.value.slice(0, start)} ` : "";
+      input.value = head + it.name + input.value.slice(end);
+      input.setSelectionRange(head.length + it.name.length, head.length + it.name.length);
+      close();
+      // Not trusted, so the input handler below does not reopen the list.
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    input.addEventListener("input", (e) => e.isTrusted && open());
+    input.addEventListener("blur", close);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (list.hidden) open(true);
+        const n = Math.min(matches.length, SUGGEST_LIMIT);
+        if (list.hidden || !n) return;
+        setActive(e.key === "ArrowDown" ? (active + 1) % n : (active < 1 ? n : active) - 1);
+      } else if (e.key === "Enter" && !list.hidden && active >= 0) {
+        e.preventDefault();
+        pick(active);
+      } else if (e.key === "Escape" && !list.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    });
+    list.addEventListener("mousedown", (e) => e.preventDefault()); // keep the focus in the input
+    list.addEventListener("click", (e) => {
+      const li = e.target.closest("li[data-i]");
+      if (li) pick(Number(li.dataset.i));
+    });
+  }
+
   function initOligon() {
     const panel = $("#tab-oligon");
     const form = $("form", panel);
     const dbSelect = $('[data-role="database"]', panel);
     const dbHelp = $('[data-role="database-help"]', panel);
     const selection = $('[data-role="selection-count"]', panel);
-    const taxaList = $("#oligon-taxa");
     const mafftStatus = $('[data-role="mafft-status"]', panel);
     const summary = $('[data-role="summary"]', panel);
     const plotWrap = $('[data-role="plot-wrap"]', panel);
@@ -2085,6 +2195,7 @@
     let result = null; // { data, columns, rows, sort, selected, map, gene, name }
     let databases = [];
     let taxaTimer, taxaFor = null;
+    let taxa = []; // { name, lower, sequences }, one per name, in the API's order
 
     const sourceKind = () => $('input[name="oligon-source"]:checked', panel).value;
     const setSourceKind = (kind) => {
@@ -2167,6 +2278,7 @@
       const database = dbSelect.value;
       if (!database) {
         selection.textContent = "";
+        taxa = [];
         return;
       }
       const source = readForm(form).source;
@@ -2176,8 +2288,13 @@
         });
         if (taxaFor !== database) {
           taxaFor = database;
-          const names = [...new Set(data.taxa.map((t) => t.name))];
-          taxaList.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">`).join("");
+          const seen = new Set();
+          taxa = [];
+          for (const t of data.taxa) {
+            if (seen.has(t.name)) continue;
+            seen.add(t.name);
+            taxa.push({ name: t.name, lower: t.name.toLowerCase(), sequences: t.sequences });
+          }
         }
         selection.textContent = source.patterns.length
           ? `${data.target.toLocaleString()} target · ${data.excluding.toLocaleString()} excluded · ${data.sequences.toLocaleString()} in total`
@@ -2204,6 +2321,7 @@
       }
     });
     for (const path of ["source.patterns", "source.excluding_patterns"]) {
+      attachSuggest(field(panel, path), () => taxa);
       field(panel, path).addEventListener("input", () => {
         clearTimeout(taxaTimer);
         taxaTimer = setTimeout(refreshTaxa, 300);
