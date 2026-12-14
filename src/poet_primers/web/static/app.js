@@ -1899,7 +1899,7 @@
     ["Len.", "length", "num", ""],
     ["GC", "GC", "pct", "GC content"],
     ["Tm", "Tm", "fixed1", "OligoN-Design's Tm (GC formula, °C)"],
-    ["Tm NN", "Tm_NN", "fixed1", "Nearest-neighbour Tm with the conditions from Preferences (°C)"],
+    ["Tm NN", "Tm_NN", "fixed1", "Nearest-neighbour Tm of the probe on the target, as in the Duplex Tm tab (°C)"],
     ["F35t", "F35t", "fixed1", "Formamide (%) for hybridisation at 35 °C, from OligoN-Design's Tm"],
     ["Target", "hitsT_prop", "pct", "Fraction of target sequences containing the oligo (occurrences)"],
     ["Excl.", "hitsE", "num", "Exact occurrences in the excluding set"],
@@ -1911,8 +1911,8 @@
     ["Map pos.", "@template", "num", "Start position on the E. coli / S. cerevisiae template"],
     ["Brightness", "average_brightness", "pct0", "Mean relative brightness on the accessibility map"],
     ["Class", "class", "cls", "Accessibility class, I (brightest) to VI"],
-    ["Dimers", "self-dimer_count", "num", "Self-dimer configurations (testThorough)"],
-    ["Hairpins", "hairpin_count", "num", "Hairpin stems (testThorough)"],
+    ["Dimers", "self-dimer_count", "num", "Self-dimers scoring at least the minimum (AutoDimer)"],
+    ["Hairpins", "hairpin_count", "num", "Hairpins scoring at least the minimum (AutoDimer)"],
     ["Run", "max_consecutive", "num", "Longest run of one base"],
     ["1 wild.", "mismatch1_thorough", "num", "Excluding sequences matched with 1 wildcard position (testThorough)"],
     ["2 wild.", "mismatch2_thorough", "num", "Excluding sequences matched with 2 wildcard positions (testThorough)"],
@@ -2065,13 +2065,123 @@
     });
   }
 
+  // Suggestions for a comma-separated list input, shown in a scrollable list
+  // under it. (A native <datalist> with tens of thousands of taxa crashed the
+  // desktop window's popup.) Filters on the entry under the caret, prefix
+  // matches first, and renders at most SUGGEST_LIMIT rows.
+  const SUGGEST_LIMIT = 200;
+  let suggestCount = 0;
+  function attachSuggest(input, getItems) {
+    const list = document.createElement("ul");
+    list.className = "suggest";
+    list.id = `suggest-${++suggestCount}`;
+    list.setAttribute("role", "listbox");
+    list.hidden = true;
+    input.after(list);
+    input.parentElement.classList.add("has-suggest");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", list.id);
+    input.setAttribute("aria-expanded", "false");
+    let matches = [];
+    let active = -1;
+
+    const entry = () => {
+      const v = input.value;
+      const caret = input.selectionStart ?? v.length;
+      const start = caret > 0 ? v.lastIndexOf(",", caret - 1) + 1 : 0;
+      const comma = v.indexOf(",", caret);
+      const end = comma < 0 ? v.length : comma;
+      return { start, end, text: v.slice(start, end).trim().toLowerCase() };
+    };
+    const setActive = (i) => {
+      $(".active", list)?.classList.remove("active");
+      active = i;
+      const li = list.children[i];
+      if (!li) return input.removeAttribute("aria-activedescendant");
+      li.classList.add("active");
+      li.scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", li.id);
+    };
+    const close = () => {
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      setActive(-1);
+    };
+    const open = (all = false) => {
+      const q = entry().text;
+      const items = getItems();
+      if ((!q && !all) || !items.length) return close();
+      const starts = [];
+      const contains = [];
+      for (const it of items) {
+        const at = q ? it.lower.indexOf(q) : 0;
+        if (at === 0) starts.push(it);
+        else if (at > 0) contains.push(it);
+      }
+      matches = starts.concat(contains);
+      if (!matches.length) return close();
+      const shown = matches.slice(0, SUGGEST_LIMIT);
+      list.innerHTML =
+        shown
+          .map(
+            (it, i) =>
+              `<li role="option" id="${list.id}-${i}" data-i="${i}" title="${escapeHtml(it.name)}">` +
+              `<span class="name">${escapeHtml(it.name)}</span><span class="n">${it.sequences.toLocaleString()}</span></li>`,
+          )
+          .join("") +
+        (matches.length > shown.length
+          ? `<li class="more">${(matches.length - shown.length).toLocaleString()} more: keep typing to narrow down</li>`
+          : "");
+      list.hidden = false;
+      list.scrollTop = 0;
+      input.setAttribute("aria-expanded", "true");
+      setActive(-1);
+    };
+    const pick = (i) => {
+      const it = matches[i];
+      if (!it) return;
+      const { start, end } = entry();
+      const head = start > 0 ? `${input.value.slice(0, start)} ` : "";
+      input.value = head + it.name + input.value.slice(end);
+      input.setSelectionRange(head.length + it.name.length, head.length + it.name.length);
+      close();
+      // Not trusted, so the input handler below does not reopen the list.
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    input.addEventListener("input", (e) => e.isTrusted && open());
+    input.addEventListener("blur", close);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (list.hidden) open(true);
+        const n = Math.min(matches.length, SUGGEST_LIMIT);
+        if (list.hidden || !n) return;
+        setActive(e.key === "ArrowDown" ? (active + 1) % n : (active < 1 ? n : active) - 1);
+      } else if (e.key === "Enter" && !list.hidden && active >= 0) {
+        e.preventDefault();
+        pick(active);
+      } else if (e.key === "Escape" && !list.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    });
+    list.addEventListener("mousedown", (e) => e.preventDefault()); // keep the focus in the input
+    list.addEventListener("click", (e) => {
+      const li = e.target.closest("li[data-i]");
+      if (li) pick(Number(li.dataset.i));
+    });
+  }
+
   function initOligon() {
     const panel = $("#tab-oligon");
     const form = $("form", panel);
     const dbSelect = $('[data-role="database"]', panel);
     const dbHelp = $('[data-role="database-help"]', panel);
     const selection = $('[data-role="selection-count"]', panel);
-    const taxaList = $("#oligon-taxa");
     const mafftStatus = $('[data-role="mafft-status"]', panel);
     const summary = $('[data-role="summary"]', panel);
     const plotWrap = $('[data-role="plot-wrap"]', panel);
@@ -2085,6 +2195,7 @@
     let result = null; // { data, columns, rows, sort, selected, map, gene, name }
     let databases = [];
     let taxaTimer, taxaFor = null;
+    let taxa = []; // { name, lower, sequences }, one per name, in the API's order
 
     const sourceKind = () => $('input[name="oligon-source"]:checked', panel).value;
     const setSourceKind = (kind) => {
@@ -2092,14 +2203,21 @@
       $('[data-role="source-database"]', panel).hidden = kind !== "database";
       $('[data-role="source-fasta"]', panel).hidden = kind !== "fasta";
     };
-    const defaults = () => ({
-      source: { database: "", patterns: [], excluding_patterns: [], target: "", excluding: "" },
-      settings: clone(state.defaults.oligon),
-    });
+    // Tm concentrations start from Preferences, as in the Duplex Tm tab.
+    const prefsConditions = () => {
+      const { oligo_nm, monovalent_mm, mg_mm, dntp_mm } = state.prefs.conditions;
+      return { oligo_nm, monovalent_mm, mg_mm, dntp_mm };
+    };
+    const defaults = () => {
+      const settings = clone(state.defaults.oligon);
+      settings.tm.conditions = prefsConditions();
+      return { source: { database: "", patterns: [], excluding_patterns: [], target: "", excluding: "" }, settings };
+    };
     const save = () => {
       const values = readForm(form);
       for (const k of ["target", "excluding"]) if (values.source[k].length > OLIGON_SAVE_LIMIT) values.source[k] = "";
       values.kind = sourceKind();
+      values.version = 2;
       storageSet(OLIGON_KEY, values);
     };
     const updateCounts = () => {
@@ -2114,7 +2232,18 @@
     initial.settings.access.gene = "16S";
     fillForm(form, initial);
     const saved = storageGet(OLIGON_KEY);
-    if (saved && typeof saved === "object") fillForm(form, saved);
+    if (saved && typeof saved === "object") {
+      // Forms saved without a version carry the old defaults (lengths 18,20; thorough
+      // self-dimer 5, hairpin 3): move those, and only those, to the new ones.
+      if (!(saved.version >= 2) && saved.settings) {
+        const { find, thorough_settings: th } = saved.settings;
+        const now = state.defaults.oligon;
+        if (find && canonicalLengths(String(find.lengths ?? "")) === "18,20") find.lengths = now.find.lengths;
+        if (th && Number(th.self_dimer) === 5) th.self_dimer = now.thorough_settings.self_dimer;
+        if (th && Number(th.hairpin) === 3) th.hairpin = now.thorough_settings.hairpin;
+      }
+      fillForm(form, saved);
+    }
     const lengthsField = field(panel, "settings.find.lengths");
     lengthsField.value = canonicalLengths(lengthsField.value);
     lengthsField.addEventListener("change", () => (lengthsField.value = canonicalLengths(lengthsField.value)));
@@ -2128,8 +2257,40 @@
       const { settings } = defaults();
       settings.access.gene = field(panel, "settings.access.gene").value;
       fillForm(form, { settings });
+      syncTm();
       save();
     });
+
+    // Melting temperature (expert options): probe/target chemistry toggles and
+    // the parameter set that applies.
+    const tmHybrid = field(panel, "settings.tm.hybrid");
+    const tmBox = $('[data-role="tm-expert"]', panel);
+    const syncTm = () => {
+      if (!/^(dna|rna)\/(dna|rna)$/.test(tmHybrid.value)) tmHybrid.value = state.defaults.oligon.tm.hybrid;
+      const [pc, tc] = chemOf(tmHybrid.value);
+      $$(".strand-pick", tmBox).forEach((row) => {
+        const chem = row.dataset.strand === "oligo" ? pc : tc;
+        row.dataset.chem = chem;
+        $$(".chem-btn", row).forEach((b) => b.setAttribute("aria-checked", String(b.dataset.chem === chem)));
+      });
+      const kind = pc === tc ? tmHybrid.value : "hybrid";
+      $$("[data-params]", tmBox).forEach((el) => (el.hidden = el.dataset.params !== kind));
+    };
+    $$(".strand-pick", tmBox).forEach((row) =>
+      $$(".chem-btn", row).forEach((button) =>
+        button.addEventListener("click", () => {
+          const [pc, tc] = chemOf(tmHybrid.value);
+          tmHybrid.value = row.dataset.strand === "oligo" ? `${button.dataset.chem}/${tc}` : `${pc}/${button.dataset.chem}`;
+          syncTm();
+          save();
+        }),
+      ),
+    );
+    $('[data-action="oligon-tm-prefs"]', panel).addEventListener("click", () => {
+      fillForm(form, { settings: { tm: { conditions: prefsConditions() } } });
+      save();
+    });
+    syncTm();
 
     // The select lists the databases, then (below a separator) "Add database…".
     const addChosen = () => dbSelect.selectedOptions[0]?.hasAttribute("data-add") ?? false;
@@ -2167,6 +2328,7 @@
       const database = dbSelect.value;
       if (!database) {
         selection.textContent = "";
+        taxa = [];
         return;
       }
       const source = readForm(form).source;
@@ -2176,8 +2338,13 @@
         });
         if (taxaFor !== database) {
           taxaFor = database;
-          const names = [...new Set(data.taxa.map((t) => t.name))];
-          taxaList.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">`).join("");
+          const seen = new Set();
+          taxa = [];
+          for (const t of data.taxa) {
+            if (seen.has(t.name)) continue;
+            seen.add(t.name);
+            taxa.push({ name: t.name, lower: t.name.toLowerCase(), sequences: t.sequences });
+          }
         }
         selection.textContent = source.patterns.length
           ? `${data.target.toLocaleString()} target · ${data.excluding.toLocaleString()} excluded · ${data.sequences.toLocaleString()} in total`
@@ -2204,6 +2371,7 @@
       }
     });
     for (const path of ["source.patterns", "source.excluding_patterns"]) {
+      attachSuggest(field(panel, path), () => taxa);
       field(panel, path).addEventListener("input", () => {
         clearTimeout(taxaTimer);
         taxaTimer = setTimeout(refreshTaxa, 300);
@@ -2231,6 +2399,9 @@
         sourceKind() === "database"
           ? { database: values.source.database, patterns: values.source.patterns, excluding_patterns: values.source.excluding_patterns }
           : { target: values.source.target, excluding: values.source.excluding };
+      // The salt correction method is a global preference, as for the Duplex Tm tab.
+      const saltCorrection = state.prefs.conditions.salt_correction ?? state.defaults.conditions.salt_correction;
+      settings.tm = { ...settings.tm, conditions: { ...settings.tm?.conditions, salt_correction: saltCorrection } };
       return { source, settings, conditions: state.prefs.conditions };
     }
 
@@ -2374,19 +2545,18 @@
     function thoroughHtml(t) {
       if (!t) return "";
       const parts = [];
-      if (t.self_dimers) {
-        parts.push(`<div><h3>Self-dimers ≥ ${escapeHtml(result.request.settings.thorough_settings?.self_dimer ?? 5)} bp: ${t.self_dimers.count}</h3>${t.self_dimers.diagrams
+      // AutoDimer hits: lineup, score and ΔG, the strongest (most negative ΔG) first.
+      const hits = (list, label, min) => {
+        const sorted = [...list].sort((x, y) => (x.dg ?? 0) - (y.dg ?? 0) || y.score - x.score);
+        return `<div><h3>${label} (score ≥ ${escapeHtml(min)}): ${list.length}</h3>${sorted
           .slice(0, 6)
-          .map((d) => `<pre>${escapeHtml(d.join("\n"))}</pre>`)
-          .join("")}${t.self_dimers.diagrams.length > 6 ? `<p class="muted">… ${t.self_dimers.diagrams.length - 6} more</p>` : ""}</div>`);
-      }
-      if (t.hairpins) {
-        const seq = result.selected.sequence;
-        parts.push(`<div><h3>Hairpins: ${t.hairpins.count}</h3>${t.hairpins.highlights
-          .slice(0, 6)
-          .map((h) => `<pre>${escapeHtml(seq)}\n${escapeHtml(h)}</pre>`)
-          .join("")}</div>`);
-      }
+          .map((h) => `<p class="muted">Score ${h.score} · ΔG ${h.dg == null ? "> 0" : `${fmt(h.dg, 2)} kcal/mol`}${h.loop ? ` · ${h.loop}-base loop` : ""}</p><pre>${escapeHtml(h.lineup)}</pre>`)
+          .join("")}${list.length > 6 ? `<p class="muted">… ${list.length - 6} more</p>` : ""}</div>`;
+      };
+      const ts = result.request?.settings?.thorough_settings ?? {};
+      const dflt = state.defaults.oligon.thorough_settings;
+      if (t.self_dimers) parts.push(hits(t.self_dimers, "Self-dimers", ts.self_dimer ?? dflt.self_dimer));
+      if (t.hairpins) parts.push(hits(t.hairpins, "Hairpins", ts.hairpin ?? dflt.hairpin));
       const mm = t.mismatches
         .map((m) => {
           const taxa = taxonSummary(m.identities);
@@ -2409,6 +2579,10 @@
       const probe = v.revCom;
       const pos = result.template ? v[result.template] : null;
       const tm = (x) => (x == null ? "—" : `${fmt(x, 1)} °C`);
+      const tmLabel = (t) => {
+        const [pc, tc] = chemOf(t?.hybrid ?? state.defaults.oligon.tm.hybrid);
+        return `${pc.toUpperCase()} probe on ${tc.toUpperCase()}`;
+      };
       box.innerHTML = `
         <div class="detail-head"><h2>${escapeHtml(c.identifier)}</h2>
           <span class="muted">${c.rank != null ? `rank ${c.rank}` : c.passed_filter ? "not ranked" : "filtered out"}${pos != null ? ` · ${result.gene === "18S" ? "S. cerevisiae" : "E. coli"} position ${pos}` : ""}${v.region ? ` · ${escapeHtml(v.region)}` : ""}</span>
@@ -2422,7 +2596,7 @@
         <div class="tiles">
           ${tile("Target coverage", `${(v.hitsT_prop * 100).toFixed(1)}%`, `${v.hitsT.toLocaleString()} occurrences in ${result.data.target_sequences.toLocaleString()} sequences`)}
           ${tile("Excluding hits", v.hitsE.toLocaleString(), [1, 2, 3, 4].filter((k) => v[`mismatch${k}_indel`] != null).map((k) => `≤${k} edit${k > 1 ? "s" : ""}: ${v[`mismatch${k}_indel`]}`).join(" · ") || "exact matches")}
-          ${tile("Tm", tm(v.Tm_NN), `GC formula ${tm(v.Tm)}`)}
+          ${tile("Tm", tm(v.Tm_NN), `${tmLabel(result.request?.settings?.tm)} · GC formula ${tm(v.Tm)}`)}
           ${tile("Formamide", v.F35t == null ? "—" : `${fmt(v.F35t, 1)} %`, "at 35 °C")}
           ${v.class ? tile("Accessibility", `<span class="class-chip cls-${escapeHtml(v.class)}">${escapeHtml(v.class)}</span> ${Math.round(v.average_brightness * 100)}%`, `brightness ${Math.round(v.average_min_brightness * 100)}–${Math.round(v.average_max_brightness * 100)}%`) : ""}
           ${tile("Self-dimer ΔG", v.dimer_dG == null ? "—" : `${fmt(v.dimer_dG, 2)}`, `kcal/mol; probe ${v.probe_dimer_dG == null ? "—" : fmt(v.probe_dimer_dG, 2)}`)}

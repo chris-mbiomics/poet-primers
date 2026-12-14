@@ -171,7 +171,7 @@ def _add_oligon_parser(commands: argparse._SubParsersAction[argparse.ArgumentPar
     )  # fmt: skip
     og.add_argument("-o", "--output", default="oligoN", help="output prefix (default: %(default)s)")
     og.add_argument(
-        "-l", "--lengths", default="18,20",
+        "-l", "--lengths", default="18-23",
         help="oligo lengths, e.g. 18,19,21-23 (default: %(default)s)",
     )  # fmt: skip
     og.add_argument(

@@ -486,14 +486,13 @@
           <div class="grid two">
             <label class="field" title="Sequences whose header contains this text; separate several with commas">
               <span>Target group</span>
-              <input type="text" data-path="source.patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="e.g. Bifidobacterium">
+              <input type="text" data-path="source.patterns" data-type="list" spellcheck="false" autocomplete="off" placeholder="e.g. Bifidobacterium">
             </label>
             <label class="field" title="Leave empty to use every other sequence">
               <span>Exclude</span>
-              <input type="text" data-path="source.excluding_patterns" data-type="list" list="oligon-taxa" spellcheck="false" autocomplete="off" placeholder="all others">
+              <input type="text" data-path="source.excluding_patterns" data-type="list" spellcheck="false" autocomplete="off" placeholder="all others">
             </label>
           </div>
-          <datalist id="oligon-taxa"></datalist>
           <p class="help" data-role="selection-count"></p>
         </div>
         <div data-role="source-fasta" hidden>
@@ -600,8 +599,8 @@
           <summary>Settings</summary>
           <div class="grid">
             {{ num("settings.max_thorough", "Candidates", "1", 1, max=500) }}
-            {{ num("settings.thorough_settings.self_dimer", "Self-dimer min. (bp)", "1", 0, max=30, hint="0 = off") }}
-            {{ num("settings.thorough_settings.hairpin", "Hairpin min. (bp)", "1", 0, max=30, hint="0 = off") }}
+            {{ num("settings.thorough_settings.self_dimer", "Min. dimer score", "1", 0, max=30, hint="AutoDimer score (matches minus mismatches); 0 = off") }}
+            {{ num("settings.thorough_settings.hairpin", "Min. hairpin score", "1", 0, max=30, hint="AutoDimer score (matches minus mismatches); 0 = off") }}
             {{ edits("settings.thorough_settings.mismatches", "Wildcards, up to", [("0", "off"), ("1", "1"), ("1 2", "2"), ("1 2 3", "3")], "Match the excluding set with this many wildcard positions. Each level from 1 up gets its own column") }}
             {{ num("settings.thorough_settings.flank", "Within ends (nt)", "1", 0, max=30) }}
             {{ num("settings.thorough_settings.centre", "Within centre (nt)", "1", 0, max=30) }}
@@ -609,6 +608,62 @@
           <div class="row wrap">
             {{ check("settings.thorough_settings.indels", "Allow indels") }}
             {{ check("settings.thorough_settings.consecutives", "Longest run of one base") }}
+          </div>
+        </details>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Expert options</legend>
+        <details class="advanced" data-role="tm-expert">
+          <summary>Melting temperature</summary>
+          <input type="hidden" data-path="settings.tm.hybrid">
+          <div class="strand-picker" aria-label="Strand chemistry">
+            {% for role, ends, name in (("oligo", ("5′", "3′"), "Probe"), ("target", ("3′", "5′"), "Target")) %}
+            <div class="strand-pick" data-strand="{{ role }}">
+              <span class="sp-name">{{ name }}</span>
+              <span class="sp-strand"><span class="sp-end">{{ ends[0] }}</span><span class="sp-line"></span><span class="sp-end">{{ ends[1] }}</span></span>
+              <span class="seg" role="radiogroup" aria-label="{{ name }} chemistry">
+                <button type="button" role="radio" class="chem-btn dna" data-chem="dna">DNA</button>
+                <button type="button" role="radio" class="chem-btn rna" data-chem="rna">RNA</button>
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+          <p class="help">Probe: the oligo's reverse complement. Target: the database strand.</p>
+          <div class="grid two">
+            <label class="field" data-params="dna/dna">
+              <span>DNA/DNA parameters</span>
+              <select data-path="settings.tm.dna_params">
+                <option value="santalucia1998">SantaLucia 1998 (unified)</option>
+                <option value="santalucia2004">SantaLucia &amp; Hicks 2004</option>
+                <option value="sugimoto1996">Sugimoto 1996</option>
+                <option value="breslauer1986">Breslauer 1986</option>
+              </select>
+            </label>
+            <label class="field" data-params="rna/rna">
+              <span>RNA/RNA parameters</span>
+              <select data-path="settings.tm.rna_params">
+                <option value="chen2012">Chen 2012 (with G·U)</option>
+                <option value="xia1998">Xia 1998</option>
+                <option value="freier1986">Freier 1986</option>
+              </select>
+            </label>
+            <label class="field" data-params="hybrid" title="Sugimoto 1995 was measured in 1 M NaCl and is corrected for salt; Banerjee 2020 was measured in 100 mM NaCl and is best near that concentration">
+              <span>RNA/DNA parameters</span>
+              <select data-path="settings.tm.rna_dna_params">
+                <option value="banerjee2020">Banerjee 2020 (100 mM NaCl)</option>
+                <option value="sugimoto1995">Sugimoto 1995 (1 M NaCl)</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid">
+            {{ num("settings.tm.conditions.oligo_nm", "Oligo (nM)", "any", 0) }}
+            {{ num("settings.tm.conditions.monovalent_mm", "Na⁺/K⁺ (mM)", "any", 0) }}
+            {{ num("settings.tm.conditions.mg_mm", "Mg²⁺ (mM)", "any", 0) }}
+            {{ num("settings.tm.conditions.dntp_mm", "dNTPs (mM)", "any", 0) }}
+            {{ num("settings.tm.dmso_percent", "DMSO (%)", "any", 0, max=20) }}
+          </div>
+          <div class="row">
+            <button type="button" class="btn ghost small" data-action="oligon-tm-prefs" title="Copy oligo, salt and dNTP concentrations from Preferences">Use reaction conditions from Preferences</button>
           </div>
         </details>
       </fieldset>

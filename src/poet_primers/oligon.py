@@ -43,10 +43,19 @@ from typing import TypeAlias, TypeVar
 
 from . import oligon_access, oligon_thorough
 from .dimer import primer_dimer
+from .duplex import (
+    DnaParams,
+    Hybrid,
+    Params,
+    RnaDnaParams,
+    RnaParams,
+    duplex_thermo,
+    normalise,
+)
 from .oligon_thorough import ThoroughResult, ThoroughSettings, parse_numbers
 from .sequence import is_degenerate
 from .sequence import reverse_complement_iupac as reverse_complement
-from .thermo import DEFAULT_CONDITIONS, Conditions, melting_temperature
+from .thermo import DEFAULT_CONDITIONS, Conditions
 
 Value: TypeAlias = "float | int | str | None"
 
@@ -234,7 +243,7 @@ class FindSettings:
     that many terminal/central bases (a fraction of the length below 1).
     """
 
-    lengths: str = "18,20"
+    lengths: str = "18-23"
     min_target: float = 0.8
     min_target_absolute: bool = False
     max_excluding: float = 0.01
@@ -884,6 +893,43 @@ class AccessSettings:
 
 
 @dataclass(frozen=True)
+class TmSettings:
+    """POET's ``Tm_NN``: the probe (the oligo's reverse complement) on the
+    database strand, calculated as in the Duplex Tm tab.
+
+    ``hybrid`` is written probe/target: by default a DNA probe on rRNA, with
+    Banerjee et al. 2020's RNA/DNA parameters. The ``*_params`` field that
+    matches ``hybrid`` applies. ``conditions`` gives the oligo, salt and
+    dNTP concentrations and the salt correction.
+    """
+
+    hybrid: Hybrid = Hybrid.DNA_RNA
+    dna_params: DnaParams = DnaParams.SANTALUCIA_1998
+    rna_params: RnaParams = RnaParams.CHEN_2012
+    rna_dna_params: RnaDnaParams = RnaDnaParams.BANERJEE_2020
+    dmso_percent: float = 0.0
+    conditions: Conditions = field(default_factory=Conditions)
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.dmso_percent <= 20:
+            raise ValueError("DMSO must be between 0 and 20 %")
+
+    @property
+    def params(self) -> Params:
+        if self.hybrid is Hybrid.DNA_DNA:
+            return self.dna_params
+        return self.rna_params if self.hybrid is Hybrid.RNA_RNA else self.rna_dna_params
+
+
+def probe_tm(oligo: str, settings: TmSettings) -> float:
+    """``Tm_NN`` of a (non-degenerate) target-sense oligo: its probe on the target."""
+    probe = normalise(reverse_complement(oligo), settings.hybrid)
+    return duplex_thermo(
+        probe, settings.hybrid, settings.conditions, "", settings.dmso_percent, settings.params
+    ).tm
+
+
+@dataclass(frozen=True)
 class OligoNSettings:
     """Everything :func:`oligon_design` runs.
 
@@ -902,6 +948,7 @@ class OligoNSettings:
     thorough_settings: ThoroughSettings = field(default_factory=ThoroughSettings)
     max_thorough: int = 20
     rank: RankSettings = field(default_factory=RankSettings)
+    tm: TmSettings = field(default_factory=TmSettings)
 
 
 DEFAULT_SETTINGS = OligoNSettings()
@@ -980,10 +1027,10 @@ def _thorough_chunk(
     return [oligon_thorough.thorough(oligo, pairs, s) for oligo, s in job]
 
 
-def _poet_values(oligo: str, conditions: Conditions) -> list[Value]:
+def _poet_values(oligo: str, conditions: Conditions, tm_settings: TmSettings) -> list[Value]:
     if is_degenerate(oligo):
         return [None, None, None]
-    tm = round(melting_temperature(oligo, conditions), 2)
+    tm = round(probe_tm(oligo, tm_settings), 2)
     dg = round(primer_dimer(oligo, oligo, conditions, full=True).dg, 2)
     probe = reverse_complement(oligo)
     probe_dg = round(primer_dimer(probe, probe, conditions, full=True).dg, 2)
@@ -1111,9 +1158,10 @@ def oligon_design(
         pool = chosen
         timings.append(("thorough", time.perf_counter() - clock))
 
-    # POET's nearest-neighbour Tm and dimer dG
+    # POET's probe Tm (Duplex Tm) and dimer dG
     for r in rows:
-        r.values.update(zip(POET_COLUMNS, _poet_values(r.sequence, conditions), strict=True))
+        values = _poet_values(r.sequence, conditions, s.tm)
+        r.values.update(zip(POET_COLUMNS, values, strict=True))
     columns += POET_COLUMNS
 
     # selectLog
@@ -1182,9 +1230,9 @@ def _thorough_columns(s: ThoroughSettings) -> list[str]:
 def _thorough_values(res: ThoroughResult, s: ThoroughSettings, n_exc: int) -> dict[str, Value]:
     out: dict[str, Value] = {}
     if res.self_dimers is not None:
-        out["self-dimer_count"] = res.self_dimers.count
+        out["self-dimer_count"] = len(res.self_dimers)
     if res.hairpins is not None:
-        out["hairpin_count"] = res.hairpins.count
+        out["hairpin_count"] = len(res.hairpins)
     if res.max_consecutive is not None:
         out["max_consecutive"] = res.max_consecutive
     for h in res.mismatches:
