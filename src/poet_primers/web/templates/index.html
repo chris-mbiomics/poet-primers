@@ -612,10 +612,9 @@
         </details>
       </fieldset>
       <fieldset class="card">
-        <legend>Melting temperature</legend>
-        <p class="help" data-role="tm-summary"></p>
+        <legend>Expert options</legend>
         <details class="advanced" data-role="tm-expert">
-          <summary>Expert options</summary>
+          <summary>Melting temperature</summary>
           <input type="hidden" data-path="settings.tm.hybrid">
           <div class="strand-picker" aria-label="Strand chemistry">
             {% for role, ends, name in (("oligo", ("5′", "3′"), "Probe"), ("target", ("3′", "5′"), "Target")) %}
@@ -629,7 +628,7 @@
             </div>
             {% endfor %}
           </div>
-          <p class="help">The probe is the reverse complement of the oligo; the target is the database strand (rRNA for FISH probes, DNA for PCR primers).</p>
+          <p class="help">Probe: the oligo's reverse complement. Target: the database strand.</p>
           <div class="grid two">
             <label class="field" data-params="dna/dna">
               <span>DNA/DNA parameters</span>

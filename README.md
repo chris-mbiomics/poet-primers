@@ -605,8 +605,8 @@ Tm of the probe on the target strand (`Tm_NN`) and the most stable
 self-dimer ΔG of the oligo and of the probe (`dimer_dG`, `probe_dimer_dG`).
 `Tm_NN` is calculated as in the *Duplex Tm* tab: by default a DNA probe on
 rRNA with the RNA/DNA parameters of Banerjee et al. 2020, at the oligo, salt
-and dNTP concentrations from *Preferences*. *Melting temperature → Expert
-options* (collapsed) switches the probe or target to DNA or RNA (e.g. DNA/DNA
+and dNTP concentrations from *Preferences*. *Expert options → Melting
+temperature* (collapsed) switches the probe or target to DNA or RNA (e.g. DNA/DNA
 for PCR primers), picks other parameter tables, and sets the concentrations
 and DMSO. `Tm` keeps `findOligo`'s GC formula.
 

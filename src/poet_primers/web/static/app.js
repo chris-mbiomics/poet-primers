@@ -2261,11 +2261,10 @@
       save();
     });
 
-    // Melting temperature: probe/target chemistry toggles, the parameter set
-    // that applies, and a one-line summary above the (collapsed) expert options.
+    // Melting temperature (expert options): probe/target chemistry toggles and
+    // the parameter set that applies.
     const tmHybrid = field(panel, "settings.tm.hybrid");
     const tmBox = $('[data-role="tm-expert"]', panel);
-    const chemName = { dna: "DNA", rna: "RNA" };
     const syncTm = () => {
       if (!/^(dna|rna)\/(dna|rna)$/.test(tmHybrid.value)) tmHybrid.value = state.defaults.oligon.tm.hybrid;
       const [pc, tc] = chemOf(tmHybrid.value);
@@ -2276,10 +2275,6 @@
       });
       const kind = pc === tc ? tmHybrid.value : "hybrid";
       $$("[data-params]", tmBox).forEach((el) => (el.hidden = el.dataset.params !== kind));
-      const params = $(`[data-params="${kind}"] select`, tmBox);
-      $('[data-role="tm-summary"]', panel).textContent =
-        `Tm of the ${chemName[pc]} probe on the ${chemName[tc]} target (${params.selectedOptions[0]?.textContent.replace(/ \(.*\)$/, "") ?? ""} parameters), ` +
-        "with the nearest-neighbour method of the Duplex Tm tab.";
     };
     $$(".strand-pick", tmBox).forEach((row) =>
       $$(".chem-btn", row).forEach((button) =>
@@ -2291,7 +2286,6 @@
         }),
       ),
     );
-    $$("[data-params] select", tmBox).forEach((el) => el.addEventListener("change", syncTm));
     $('[data-action="oligon-tm-prefs"]', panel).addEventListener("click", () => {
       fillForm(form, { settings: { tm: { conditions: prefsConditions() } } });
       save();
