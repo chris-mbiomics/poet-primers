@@ -25,6 +25,7 @@ and give identical output. What changed is listed under
 - [Designing primers](#designing-primers)
 - [Checking primers you already have](#checking-primers-you-already-have)
 - [Duplex Tm: DNA, RNA, hybrids, mismatches and inosine](#duplex-tm-dna-rna-hybrids-mismatches-and-inosine)
+- [Secondary structure (RNAfold)](#secondary-structure-rnafold)
 - [Universal primers from an alignment (DegePrime)](#universal-primers-from-an-alignment-degeprime)
 - [Probes and primers for one group (OligoN-Design)](#probes-and-primers-for-one-group-oligon-design)
 - [Degenerate (wobble) primers](#degenerate-wobble-primers)
@@ -58,8 +59,8 @@ page. You don't need to install Python or anything else.
 
 Double-clicking opens POET in its own window. The same file also works as
 the [command line](#command-line) tool when you give it a command, for example
-`./poet-primers-2.4.1-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
-`poet-primers-2.4.1-windows-x64.exe serve --open` to use your browser instead.
+`./poet-primers-2.5.0-x86_64.AppImage analyse GAGAATGTGGGCTCTCAAGC` or
+`poet-primers-2.5.0-windows-x64.exe serve --open` to use your browser instead.
 
 ### Install with Python
 
@@ -244,6 +245,34 @@ for DNA and are only an approximation for RNA-containing duplexes. DMSO
 lowers Tm by 0.6 °C per % (Primer3's default). Self-complementary DNA/DNA
 and RNA/RNA oligos use the symmetry correction and C_T instead of C_T/4, so
 their Tm can differ from *Primer analysis*, which keeps PerlPrimer's formula.
+
+## Secondary structure (RNAfold)
+
+The **RNAfold** tab folds one RNA or DNA sequence with
+[ViennaRNA](https://www.tbi.univie.ac.at/RNA/)'s RNAfold, as
+`RNAfold -p --MEA` does: the minimum free energy (MFE) structure and, with
+*Partition function* on, the ensemble free energy, the frequency of the MFE
+structure in the ensemble, the ensemble diversity, and the centroid and
+maximum expected accuracy (MEA) structures. Each structure is drawn (naview
+layout, or a circle for circular molecules), coloured by the probability of
+each base's pair (or, for unpaired bases, of being unpaired) or by positional
+entropy, and can be downloaded as SVG. The dot plot shows base-pair
+probabilities above the diagonal and the MFE pairs below; hover over it to
+read a pair's probability. The text output is RNAfold's own.
+
+The options map to RNAfold's: energy parameters (`-P`: Turner 2004, the
+default, Andronescu 2007, Langdon 2018, Turner 1999, or the DNA parameters
+of Mathews 2004/1999, which fold the sequence as DNA), temperature (`-T`),
+monovalent salt (`--salt`; 1021 mM is ViennaRNA's standard and applies no
+correction), dangling ends (`-d2` or `-d0`), `--noLP`, `--noGU`,
+`--noClosingGU`, circular (`-c`), the MEA γ (`--MEA`) and a hard structure
+constraint in dot-bracket (`-C`, with `--enforceConstraint`). Sequences of
+up to 3000 nt are accepted. ViennaRNA is installed with POET (the
+`ViennaRNA` package from PyPI) and included in the downloadable apps; on the
+command line, `poet-primers rnafold` does the same (see
+[Command line](#command-line)). Please cite Lorenz R, Bernhart SH,
+Höner zu Siederdissen C, et al. ViennaRNA Package 2.0. *Algorithms Mol Biol*
+2011 6:26. [doi:10.1186/1748-7188-6-26](https://doi.org/10.1186/1748-7188-6-26)
 
 ## Universal primers from an alignment (DegePrime)
 
@@ -471,6 +500,14 @@ configured reference database (writes `PREFIX_log.tsv`,
 `poet-primers oligon --self-test` runs a small example through MAFFT to
 check the installation.
 
+Fold one sequence with ViennaRNA (a sequence, a FASTA file or `-` for
+standard input; the options follow RNAfold's, and so does the output):
+
+```bash
+.venv/bin/poet-primers rnafold CUACGGCGCGGCGCCCUUGGCGA -p
+.venv/bin/poet-primers rnafold hairpin.fasta -P dna_mathews2004 --salt 50 -T 60
+```
+
 Run `poet-primers --help` or `poet-primers <command> --help` for all options.
 
 ## Differences from PerlPrimer
@@ -690,6 +727,7 @@ src/poet_primers/
   autodimer.py   AutoDimer primer-dimer and hairpin screening of oligo sets
   degenerate.py  degenerate (IUPAC) primer pools, sequence logo data, inosine
   duplex.py      duplex Tm via Biopython: DNA/RNA hybrids, mismatches, inosine pairs
+  rnafold.py     secondary structure via ViennaRNA (`poet-primers rnafold`)
   universal.py   DegePrime port: alignment trimming, universal degenerate primers
   oligon.py      OligoN-Design port: candidate search, near-match counts, filter, ranking
   oligon_access.py   rRNA accessibility maps, MAFFT placement, consensus
@@ -803,7 +841,11 @@ or (at your option) any later version. See [LICENSE](LICENSE). PerlPrimer
 and DegePrime are licensed under the GPL version 2 or later and
 OligoN-Design under GPL version 3, so POET as a whole is GPL-3.0-or-later
 since version 2.3.1. The downloadable apps include MAFFT, which has its own
-BSD licence (`LICENSE-MAFFT` next to it).
+BSD licence (`LICENSE-MAFFT` next to it), and the ViennaRNA Package, which
+has its own licence (`LICENSE-ViennaRNA`): free for research, educational
+and commercial use and modification as long as it is not redistributed for
+a fee and its authors are credited; including it in a commercial product
+needs the authors' permission.
 
 - Original PerlPrimer © 2003-2011 Owen Marshall.
 - Restriction enzyme data from [REBASE](http://rebase.neb.com/).
@@ -813,6 +855,12 @@ BSD licence (`LICENSE-MAFFT` next to it).
 - OligoN-Design: Miguel M. Sandin and co-authors (GPL-3.0).
 - rRNA accessibility maps: Behrens et al. 2003.
 - MAFFT © 2006 Kazutaka Katoh (BSD licence).
+- ViennaRNA Package © Ivo L. Hofacker, Ronny Lorenz and co-authors,
+  Institute for Theoretical Chemistry, University of Vienna (own licence,
+  see above).
+- Lorenz R, Bernhart SH, Höner zu Siederdissen C, et al. ViennaRNA Package
+  2.0. *Algorithms Mol Biol* 2011 6:26.
+  [doi:10.1186/1748-7188-6-26](https://doi.org/10.1186/1748-7188-6-26)
 - Marshall OJ. PerlPrimer: cross-platform, graphical primer design for
   standard, bisulphite and real-time PCR. *Bioinformatics* 2004
   20(15):2471-2472. [doi:10.1093/bioinformatics/bth254](https://doi.org/10.1093/bioinformatics/bth254)

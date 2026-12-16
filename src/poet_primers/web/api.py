@@ -67,6 +67,7 @@ from ..report import (
     sequence_map,
     text_report,
 )
+from ..rnafold import FoldSettings, fold
 from ..sequence import parse_sequence
 from ..thermo import Conditions
 from ..universal import (
@@ -211,6 +212,12 @@ class DuplexRequest:
 
 
 @dataclass(frozen=True)
+class RnaFoldRequest:
+    sequence: str = ""
+    settings: FoldSettings = field(default_factory=FoldSettings)
+
+
+@dataclass(frozen=True)
 class UniversalRequest:
     alignment: str = ""
     trim: TrimSettings = field(default_factory=TrimSettings)
@@ -293,6 +300,7 @@ def defaults() -> Response:
         autodimer=dump(AutoDimerSettings()),
         universal={"trim": dump(TrimSettings()), "settings": dump(DegePrimeSettings())},
         oligon=dump(OligoNSettings()),
+        rnafold=dump(FoldSettings()),
         anchor=DEFAULT_ANCHOR,
     )
 
@@ -441,6 +449,17 @@ def duplex() -> Response:
     except ValueError as exc:
         raise ApiError(str(exc)) from exc
     return jsonify(dump(analysis))
+
+
+@api.post("/rnafold")
+def rnafold() -> Response:
+    """Secondary structure of one RNA or DNA sequence (ViennaRNA RNAfold)."""
+    req = build(RnaFoldRequest, _payload())
+    try:
+        result = fold(req.sequence, req.settings)
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    return jsonify(dump(result))
 
 
 def _universal_input(

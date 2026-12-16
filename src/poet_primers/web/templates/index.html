@@ -118,6 +118,7 @@
     <button role="tab" data-tab="sequencing" aria-selected="false">Sequencing</button>
     <button role="tab" data-tab="analyse" aria-selected="false">Primer analysis</button>
     <button role="tab" data-tab="duplex" aria-selected="false">Duplex Tm</button>
+    <button role="tab" data-tab="rnafold" aria-selected="false">RNAfold</button>
     <button role="tab" data-tab="universal" aria-selected="false">DegePrime</button>
     <button role="tab" data-tab="oligon" aria-selected="false">OligoN-Design</button>
     <button role="tab" data-tab="degenerate" aria-selected="false">Degenerate analysis</button>
@@ -327,6 +328,79 @@
     <section class="results" aria-live="polite">
       <div class="status" data-role="status"></div>
       <div class="details duplex" data-role="details" hidden></div>
+    </section>
+  </section>
+
+  <!-- RNAfold -->
+  <section class="panel" id="tab-rnafold" data-mode="rnafold" role="tabpanel" hidden>
+    <form class="inputs" novalidate>
+      <div class="seq-box">
+        <div class="seq-head">
+          <span class="label">RNA or DNA sequence</span>
+          <span class="seq-len" data-len-for="sequence">0 bp</span>
+        </div>
+        <textarea data-path="sequence" rows="6" spellcheck="false" autocomplete="off" aria-label="RNA or DNA sequence"
+          placeholder="Paste one sequence (raw or FASTA); T and U are both accepted"></textarea>
+        <div class="toolbar">
+          <label class="btn ghost small file-btn">Open file…<input type="file" accept=".fa,.fasta,.fas,.fna,.txt,.seq" data-load-into="sequence" hidden></label>
+        </div>
+      </div>
+      <fieldset class="card">
+        <legend>Energy model</legend>
+        <div class="grid two">
+          <label class="field" title="DNA parameters fold the sequence as DNA (T); RNA parameters as RNA (U)">
+            <span>Energy parameters</span>
+            <select data-path="settings.params">
+              <option value="turner2004">RNA: Turner 2004</option>
+              <option value="andronescu2007">RNA: Andronescu 2007</option>
+              <option value="langdon2018">RNA: Langdon 2018</option>
+              <option value="turner1999">RNA: Turner 1999</option>
+              <option value="dna_mathews2004">DNA: Mathews 2004</option>
+              <option value="dna_mathews1999">DNA: Mathews 1999</option>
+            </select>
+          </label>
+          <label class="field" title="How unpaired bases next to helices contribute (RNAfold -d)">
+            <span>Dangling ends</span>
+            <select data-path="settings.dangles" data-type="int">
+              <option value="2">On both sides of helices (-d2)</option>
+              <option value="0">None (-d0)</option>
+            </select>
+          </label>
+          {{ num("settings.temperature", "Temperature (°C)", "any", -50, max=150) }}
+          {{ num("settings.salt_mm", "Na⁺ (mM)", "any", 1, hint="Monovalent salt; ViennaRNA's standard is 1021 mM, at which no salt correction applies") }}
+        </div>
+        <div class="checks">
+          {{ check("settings.no_lonely_pairs", "No lonely pairs", "Forbid helices of a single base pair (--noLP)") }}
+          {{ check("settings.no_gu", "No G·U pairs", "Forbid G·U wobble pairs (--noGU)") }}
+          {{ check("settings.no_closing_gu", "No G·U at helix ends", "Forbid G·U pairs at the end of helices (--noClosingGU)") }}
+          {{ check("settings.circular", "Circular", "Fold a circular molecule (-c)") }}
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Ensemble</legend>
+        <div class="checks">
+          {{ check("settings.partition", "Partition function", "Base-pair probabilities, centroid and MEA structures (-p --MEA)") }}
+        </div>
+        <div class="grid">
+          {{ num("settings.mea_gamma", "MEA γ", "any", 0, hint="Weight of base pairs in the maximum expected accuracy structure: higher values give more pairs") }}
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Constraint</legend>
+        <p class="help">Optional, one character per base (RNAfold -C): <code>.</code> no constraint, <code>x</code> unpaired, <code>|</code> paired, <code>&lt;</code> <code>&gt;</code> pairs downstream / upstream, <code>( )</code> pairs with each other.</p>
+        <label class="field"><span>Structure constraint</span><input type="text" data-path="settings.constraint" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ..xxxx....((....))"></label>
+        <div class="checks">
+          {{ check("settings.enforce_constraint", "Enforce ( ) pairs", "Bases marked ( ) must pair with each other rather than may (--enforceConstraint)") }}
+        </div>
+      </fieldset>
+      <div class="row">
+        <button type="submit" class="btn primary">Fold</button>
+        <button type="button" class="btn ghost small" data-action="rnafold-defaults">Reset options</button>
+      </div>
+    </form>
+    <section class="results" aria-live="polite">
+      <div class="status" data-role="status"></div>
+      <div class="details rnafold" data-role="details" hidden></div>
     </section>
   </section>
 

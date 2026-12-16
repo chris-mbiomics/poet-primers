@@ -3,6 +3,27 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-16
+
+### Added
+
+- **RNAfold** tab: secondary structure of one RNA or DNA sequence with
+  ViennaRNA, as `RNAfold -p --MEA`: MFE structure and, from the partition
+  function, ensemble free energy, MFE frequency, ensemble diversity, centroid
+  and MEA structures. Structure drawings coloured by pair probability or
+  positional entropy (downloadable as SVG), a dot plot with base-pair
+  probabilities, and RNAfold's text output. Options follow RNAfold's: RNA
+  (Turner 2004/1999, Andronescu 2007, Langdon 2018) and DNA (Mathews
+  2004/1999) parameters, temperature, salt, dangles, `--noLP`, `--noGU`,
+  `--noClosingGU`, circular, MEA γ and hard constraints.
+- `poet-primers rnafold`: the same on the command line, with RNAfold's
+  options and output.
+
+### Changed
+
+- ViennaRNA (PyPI `ViennaRNA`) is a new dependency and is included in the
+  downloadable apps, with its licence as `LICENSE-ViennaRNA`.
+
 ## [2.4.1] - 2026-12-14
 
 ### Fixed
@@ -212,6 +233,7 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[2.5.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.4.1...v2.5.0
 [2.4.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.2...v2.4.0
 [2.3.2]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.1...v2.3.2
