@@ -1,5 +1,6 @@
 """Command-line entry point: ``poet-primers serve`` (browser or desktop window), quick primer
-analysis, AutoDimer and OligoN-Design. Without a command, POET opens in its desktop window."""
+analysis, AutoDimer, OligoN-Design and RNAfold. Without a command, POET opens in its desktop
+window."""
 
 from __future__ import annotations
 
@@ -99,6 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     _add_oligon_parser(commands)
+    _add_rnafold_parser(commands)
 
     args = parser.parse_args(arguments)
     if args.command == "serve":
@@ -118,6 +120,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .oligon_cli import run
 
         return run(args)
+    if args.command == "rnafold":
+        return _rnafold(args)
     return _analyse(args.forward, args.reverse)
 
 
@@ -218,6 +222,77 @@ def _add_oligon_parser(commands: argparse._SubParsersAction[argparse.ArgumentPar
         "--self-test", action="store_true",
         help="run a small built-in example through MAFFT and exit (checks the installation)",
     )  # fmt: skip
+
+
+def _add_rnafold_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    from .rnafold import EnergyParams, FoldSettings
+
+    d = FoldSettings()
+    rf = commands.add_parser(
+        "rnafold",
+        help="secondary structure of one RNA/DNA sequence (ViennaRNA RNAfold)",
+        description="Fold one sequence with ViennaRNA, printing RNAfold's output. "
+        "Options follow RNAfold's.",
+    )
+    rf.add_argument("sequence", help="a sequence, a FASTA/text file, or '-' for standard input")
+    rf.add_argument(
+        "-p", "--partfunc", action="store_true", help="partition function, centroid and MEA"
+    )
+    rf.add_argument(
+        "-P",
+        "--params",
+        choices=[p.value for p in EnergyParams],
+        default=d.params.value,
+        help="energy parameters (default: %(default)s)",
+    )
+    rf.add_argument(
+        "-T", "--temp", type=float, default=d.temperature, help="temperature in C (default: 37)"
+    )
+    rf.add_argument(
+        "--salt", type=float, default=d.salt_mm, help="Na+ in mM (default: %(default)s)"
+    )
+    rf.add_argument("-d", "--dangles", type=int, choices=(0, 2), default=d.dangles)
+    rf.add_argument("--noLP", action="store_true", help="no lonely pairs")
+    rf.add_argument("--noGU", action="store_true", help="no G-U pairs")
+    rf.add_argument("--noClosingGU", action="store_true", help="no G-U pairs at helix ends")
+    rf.add_argument("-c", "--circ", action="store_true", help="circular molecule")
+    rf.add_argument("--MEA", type=float, default=d.mea_gamma, metavar="GAMMA", help="MEA gamma")
+    rf.add_argument("-C", "--constraint", default="", help="hard constraint in dot-bracket")
+    rf.add_argument("--enforceConstraint", action="store_true", help="enforce ( ) pairs")
+
+
+def _rnafold(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .rnafold import EnergyParams, FoldSettings, fold
+
+    if args.sequence == "-":
+        text = sys.stdin.read()
+    elif Path(args.sequence).is_file():
+        text = Path(args.sequence).read_text(encoding="utf-8", errors="replace")
+    else:
+        text = args.sequence
+    settings = FoldSettings(
+        params=EnergyParams(args.params),
+        temperature=args.temp,
+        salt_mm=args.salt,
+        dangles=args.dangles,
+        no_lonely_pairs=args.noLP,
+        no_gu=args.noGU,
+        no_closing_gu=args.noClosingGU,
+        circular=args.circ,
+        partition=args.partfunc,
+        mea_gamma=args.MEA,
+        constraint=args.constraint,
+        enforce_constraint=args.enforceConstraint,
+    )
+    try:
+        result = fold(text, settings)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(result.text, end="")
+    return 0
 
 
 def _analyse(forward: str, reverse: str | None) -> int:

@@ -7,10 +7,12 @@
 # All three are console programs, so the full command line keeps working; started
 # without arguments they open the desktop window (see poet_primers.cli.main).
 # ruff: noqa
+import importlib.metadata
+import shutil
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 from poet_primers import __version__
 
@@ -23,7 +25,21 @@ datas = collect_data_files("poet_primers")  # templates, static assets, REBASE d
 # pywebview's injected JS is needed everywhere; its .NET DLLs only on Windows.
 datas += collect_data_files("webview", excludes=[] if IS_WIN else ["lib"])
 
-hiddenimports = ["waitress"]
+# ViennaRNA (RNAfold tab): the RNA extension module, its dist-info (which carries the
+# licence) and the licence again as LICENSE-ViennaRNA next to the program.
+datas += copy_metadata("ViennaRNA")
+_VIENNA = HERE.parent / "build" / "viennarna"
+_VIENNA.mkdir(parents=True, exist_ok=True)
+_copying = next(
+    (Path(f.locate()) for f in importlib.metadata.files("ViennaRNA") or () if f.name == "COPYING"),
+    None,
+)
+if _copying is None:
+    raise SystemExit("ViennaRNA's licence (COPYING) is missing from its installed metadata")
+shutil.copyfile(_copying, _VIENNA / "LICENSE-ViennaRNA")
+datas += [(str(_VIENNA / "LICENSE-ViennaRNA"), ".")]
+
+hiddenimports = ["waitress", "RNA"]
 excludes = ["tkinter", "gi", "webview.platforms.gtk", "webview.platforms.cef",
             "webview.platforms.android", "pytest", "mypy", "ruff", "PyInstaller"]
 if IS_WIN:

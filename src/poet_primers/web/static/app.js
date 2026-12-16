@@ -126,6 +126,7 @@
   function readInput(el) {
     if (el.type === "checkbox") return el.checked;
     if (el.dataset.type === "bool") return el.value === "true";
+    if (el.dataset.type === "int") return Number(el.value);
     if (el.dataset.type === "intlist") {
       const parts = el.value.split(/[\s,;]+/).filter(Boolean);
       if (!parts.length) return null;
@@ -213,7 +214,7 @@
 
   function updateLength(textarea) {
     const label = $(`[data-len-for="${textarea.dataset.path}"]`, textarea.closest(".panel"));
-    if (label) label.textContent = `${cleanSequence(textarea.value).length.toLocaleString()} bp`;
+    if (label) label.textContent = `${cleanSequence(textarea.value).length.toLocaleString()} ${label.dataset.unit || "bp"}`;
   }
 
   function reverseComplement(seq) {
@@ -1350,6 +1351,298 @@
     // The curve is sized to its container, which has no width while the tab is hidden.
     $('.tabs [data-tab="duplex"]').addEventListener("click", () => {
       if (result) requestAnimationFrame(renderCurve);
+    });
+  }
+
+  // ---------------------------------------------------------------- RNAfold
+
+  const RNAFOLD_KEY = "poet.rnafold.v1";
+  const STRUCTURE_NAMES = { mfe: "MFE", centroid: "Centroid", mea: "MEA" };
+  const PARAM_NAMES = {
+    turner2004: "Turner 2004", andronescu2007: "Andronescu 2007", langdon2018: "Langdon 2018",
+    turner1999: "Turner 1999", dna_mathews2004: "DNA Mathews 2004", dna_mathews1999: "DNA Mathews 1999",
+  };
+
+  // Partner of every base (0-based; -1 if unpaired) from dot-bracket.
+  function pairTable(structure) {
+    const table = new Array(structure.length).fill(-1);
+    const stack = [];
+    [...structure].forEach((c, i) => {
+      if (c === "(") stack.push(i);
+      else if (c === ")") {
+        const j = stack.pop();
+        table[i] = j;
+        table[j] = i;
+      }
+    });
+    return table;
+  }
+
+  // t in [0, 1]: 0 blue (uncertain) … 1 red (well defined), as RNAfold's plots.
+  const confidenceColour = (t) => `hsl(${Math.round(240 * (1 - Math.max(0, Math.min(1, t))))} 80% 66%)`;
+
+  function structurePlotSvg(data, s, colouring) {
+    const seq = data.sequence;
+    const n = seq.length;
+    const table = pairTable(s.structure);
+    const ens = data.ensemble;
+    let value = null; // base -> t in [0, 1]
+    if (ens && colouring === "pair") {
+      const prob = new Map(ens.pairs.map(([i, j, p]) => [(i - 1) * n + (j - 1), p]));
+      value = (i) => {
+        const j = table[i];
+        if (j < 0) return 1 - ens.paired[i];
+        return prob.get(Math.min(i, j) * n + Math.max(i, j)) ?? 0;
+      };
+    } else if (ens && colouring === "entropy") {
+      const max = Math.max(...ens.entropy, 0.01);
+      value = (i) => 1 - ens.entropy[i] / max;
+    }
+    const pts = s.coordinates;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const pad = 30, r = 6.4;
+    const minX = Math.min(...xs) - pad, minY = Math.min(...ys) - pad;
+    const w = Math.max(...xs) - minX + pad, h = Math.max(...ys) - minY + pad;
+    const P = (i) => [pts[i][0] - minX, pts[i][1] - minY];
+    const cx = xs.reduce((a, b) => a + b, 0) / n - minX, cy = ys.reduce((a, b) => a + b, 0) / n - minY;
+    const backbone = pts.map((_, i) => P(i).map((v) => v.toFixed(1)).join(",")).join(" ");
+    const bonds = table
+      .map((j, i) => (j > i ? `<line x1="${P(i)[0]}" y1="${P(i)[1]}" x2="${P(j)[0]}" y2="${P(j)[1]}"/>` : ""))
+      .join("");
+    // Number every tenth base (and the 3′ end), pointing away from its neighbours.
+    const labels = [];
+    for (let i = 0; i < n; i++) {
+      const k = i + 1;
+      if (!(k === 1 || k % 10 === 0 || k === n)) continue;
+      const [x, y] = P(i);
+      const a = P(Math.max(0, i - 1)), b = P(Math.min(n - 1, i + 1));
+      let dx = x - (a[0] + b[0]) / 2, dy = y - (a[1] + b[1]) / 2;
+      const end = (i === 0 || i === n - 1) && n > 2 && !data.settings.circular;
+      if (end) {
+        // Point away from the neighbour and from the partner, or from the other end
+        // when it is close (layouts often put both ends side by side).
+        const unit = (q) => {
+          const ex = x - q[0], ey = y - q[1], l = Math.hypot(ex, ey) || 1;
+          return [ex / l, ey / l, l];
+        };
+        const u1 = unit(P(i === 0 ? 1 : n - 2));
+        const other = unit(P(i === 0 ? n - 1 : 0));
+        const u2 = table[i] >= 0 ? unit(P(table[i])) : other[2] < 40 ? other : [0, 0];
+        dx = u1[0] + u2[0];
+        dy = u1[1] + u2[1];
+      }
+      if (!end && (Math.hypot(dx, dy) < 1e-3 || table[i] >= 0)) {
+        // Inside a helix, point away from the partner; otherwise away from the centre.
+        const q = table[i] >= 0 ? P(table[i]) : [cx, cy];
+        dx = x - q[0];
+        dy = y - q[1];
+      }
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      const text = k === 1 ? "5′" : k === n ? `${k} 3′` : String(k);
+      labels.push(`<line x1="${(x + ux * (r + 1)).toFixed(1)}" y1="${(y + uy * (r + 1)).toFixed(1)}" x2="${(x + ux * (r + 6)).toFixed(1)}" y2="${(y + uy * (r + 6)).toFixed(1)}" stroke="#888" stroke-width="0.8"/>`
+        + `<text x="${(x + ux * (r + 13)).toFixed(1)}" y="${(y + uy * (r + 13) + 3).toFixed(1)}" text-anchor="middle" font-size="9" fill="#555">${text}</text>`);
+    }
+    const bases = [...seq]
+      .map((c, i) => {
+        const [x, y] = P(i);
+        const fill = value ? confidenceColour(value(i)) : "#fff";
+        return `<g><title>${c}${i + 1}${table[i] >= 0 ? ` · paired with ${seq[table[i]]}${table[i] + 1}` : " · unpaired"}${value ? ` · ${colouring === "entropy" ? `entropy ${fmt(ens.entropy[i], 2)}` : `p = ${fmt(value(i), 3)}`}` : ""}</title>`
+          + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="${fill}" stroke="#555" stroke-width="0.7"/>`
+          + `<text x="${x.toFixed(1)}" y="${(y + 3.2).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="600" fill="#1d2422">${c}</text></g>`;
+      })
+      .join("");
+    const zoom = Math.max(1, Math.min(2.5, 520 / Math.max(w, h)));
+    const closing = data.settings.circular ? `<line x1="${P(n - 1)[0]}" y1="${P(n - 1)[1]}" x2="${P(0)[0]}" y2="${P(0)[1]}"/>` : "";
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="rna-plot-svg" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" width="${Math.round(w * zoom)}" height="${Math.round(h * zoom)}" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="${STRUCTURE_NAMES[s.kind]} structure">
+      <rect width="100%" height="100%" fill="#fff"/>
+      <g fill="none" stroke="#9aa39f" stroke-width="1.6"><polyline points="${backbone}"/>${closing}</g>
+      <g stroke="#2b3330" stroke-width="2.2" stroke-linecap="round">${bonds}</g>
+      ${labels.join("")}${bases}</svg>`;
+  }
+
+  function colourLegend(colouring) {
+    if (colouring === "none") return "";
+    const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => `${confidenceColour(t)} ${t * 100}%`).join(", ");
+    const [lo, hi] = colouring === "pair" ? ["0", "1"] : ["high", "0"];
+    const label = colouring === "pair" ? "Probability of the pair (paired bases) or of being unpaired" : "Positional entropy";
+    return `<div class="rna-legend"><span>${label}</span><span class="rna-scale"><span>${lo}</span><span class="bar" style="background: linear-gradient(90deg, ${stops})"></span><span>${hi}</span></span></div>`;
+  }
+
+  // Base-pair probabilities above the diagonal (square area ∝ p), MFE pairs below.
+  function dotPlotSvg(data) {
+    const seq = data.sequence;
+    const n = seq.length;
+    const cell = Math.max(0.2, Math.min(14, 640 / n));
+    const left = 34, top = 34, size = n * cell;
+    const sq = (row, col, side) => {
+      const off = (cell - side) / 2;
+      return `M${(left + col * cell + off).toFixed(2)} ${(top + row * cell + off).toFixed(2)}h${side.toFixed(2)}v${side.toFixed(2)}h${(-side).toFixed(2)}z`;
+    };
+    const upper = data.ensemble.pairs.map(([i, j, p]) => sq(i - 1, j - 1, cell * Math.sqrt(p))).join("");
+    const lower = pairTable(data.structures[0].structure).map((j, i) => (j > i ? sq(j, i, cell * 0.9) : "")).join("");
+    const step = n <= 60 ? 10 : n <= 300 ? 50 : n <= 1500 ? 100 : 500;
+    const ticks = [];
+    for (let k = step; k <= n; k += step) {
+      const c = left + (k - 0.5) * cell, d = top + (k - 0.5) * cell;
+      ticks.push(`<text x="${c.toFixed(1)}" y="${top - 6}" text-anchor="middle">${k}</text><text x="${left - 5}" y="${(d + 3).toFixed(1)}" text-anchor="end">${k}</text>`);
+    }
+    const letters = cell >= 9
+      ? [...seq].map((c, i) => `<text x="${(left + (i + 0.5) * cell).toFixed(1)}" y="${top + size + 11}" text-anchor="middle" class="dp-base">${c}</text>`).join("")
+      : "";
+    const width = left + size + 10, height = top + size + (letters ? 16 : 8);
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="dot-plot-svg" viewBox="0 0 ${width} ${height}" width="${Math.round(width)}" font-family="Helvetica, Arial, sans-serif" font-size="9" data-cell="${cell}" data-left="${left}" data-top="${top}" role="img" aria-label="Dot plot">
+      <rect width="100%" height="100%" fill="#fff"/>
+      <rect x="${left}" y="${top}" width="${size}" height="${size}" fill="none" stroke="#555" stroke-width="0.8"/>
+      <line x1="${left}" y1="${top}" x2="${left + size}" y2="${top + size}" stroke="#bbb" stroke-width="0.6"/>
+      <path d="${upper}" fill="#1d2422"/><path d="${lower}" fill="#176b5b"/>
+      <g fill="#555">${ticks.join("")}</g><g fill="#555">${letters}</g></svg>`;
+  }
+
+  function initRnafold() {
+    const panel = $("#tab-rnafold");
+    const form = $("form", panel);
+    const box = $('[data-role="details"]', panel);
+    const defaults = { sequence: "", settings: state.defaults.rnafold };
+    let result = null; // { data, kind, colouring }
+
+    $('[data-len-for="sequence"]', panel).dataset.unit = "nt";
+    fillForm(form, defaults);
+    const saved = storageGet(RNAFOLD_KEY);
+    if (saved && typeof saved === "object") fillForm(form, saved);
+    const save = () => storageSet(RNAFOLD_KEY, readForm(form));
+    form.addEventListener("input", save);
+    form.addEventListener("change", save);
+    $('[data-action="rnafold-defaults"]', panel).addEventListener("click", () => {
+      fillForm(form, { settings: defaults.settings });
+      save();
+    });
+
+    const tile = (label, value, note = "", cls = "") =>
+      `<div class="tile ${cls}"><span class="label">${label}</span><span class="value">${value}</span>${note ? `<span class="note">${note}</span>` : ""}</div>`;
+    const kcal = (v) => `${fmt(v, 2)}<span class="unit">kcal/mol</span>`;
+
+    function structureNote(s) {
+      if (s.kind === "centroid") return `${fmt(s.energy, 2)} kcal/mol · mean distance to the ensemble ${fmt(s.distance, 2)}`;
+      if (s.kind === "mea") return `${fmt(s.energy, 2)} kcal/mol · expected accuracy ${fmt(s.accuracy, 2)} (γ = ${fmt(result.data.settings.mea_gamma, 2)})`;
+      return `${fmt(s.energy, 2)} kcal/mol`;
+    }
+
+    function renderPlot() {
+      const { data } = result;
+      const s = data.structures.find((x) => x.kind === result.kind) || data.structures[0];
+      $$("[data-kind]", box).forEach((b) => b.setAttribute("aria-checked", String(b.dataset.kind === s.kind)));
+      $('[data-role="dotbracket"]', box).innerHTML = `<div>${escapeHtml(data.sequence)}</div><div>${escapeHtml(s.structure)}</div>`;
+      $('[data-role="structure-note"]', box).textContent = structureNote(s);
+      $('[data-role="plot"]', box).innerHTML = structurePlotSvg(data, s, result.colouring);
+      $('[data-role="legend"]', box).innerHTML = colourLegend(data.ensemble ? result.colouring : "none");
+    }
+
+    function render() {
+      const { data } = result;
+      const ens = data.ensemble;
+      const st = data.settings;
+      const options = [
+        PARAM_NAMES[st.params], `${fmt(st.temperature, 1)} °C`, `${fmt(st.salt_mm, 0)} mM Na⁺`, `-d${st.dangles}`,
+        st.no_lonely_pairs && "--noLP", st.no_gu && "--noGU", st.no_closing_gu && "--noClosingGU", st.circular && "circular",
+        st.constraint && `constraint${st.enforce_constraint ? " (enforced)" : ""}`,
+      ].filter(Boolean).join(" · ");
+      box.innerHTML = `
+        <div class="detail-head"><h2>${escapeHtml(data.name)}</h2><span class="muted">${data.sequence.length} nt</span><span class="spacer"></span>
+          <span class="muted">${escapeHtml(options)}</span></div>
+        <div class="tiles">
+          ${tile("MFE", kcal(data.structures[0].energy), "minimum free energy structure", "hero")}
+          ${ens ? tile("Ensemble free energy", kcal(ens.free_energy)) : ""}
+          ${ens ? tile("MFE frequency", `${fmt(ens.mfe_frequency * 100, 1)}<span class="unit">%</span>`, "of the ensemble") : ""}
+          ${ens ? tile("Ensemble diversity", fmt(ens.diversity, 2), "mean base-pair distance") : ""}
+        </div>
+        <div class="rna-controls">
+          <span class="seg" role="radiogroup" aria-label="Structure">
+            ${data.structures.map((s) => `<button type="button" role="radio" class="chem-btn struct-btn" data-kind="${s.kind}">${STRUCTURE_NAMES[s.kind]}</button>`).join("")}
+          </span>
+          <span class="muted" data-role="structure-note"></span>
+          <span class="spacer"></span>
+          ${ens ? `<label class="field inline"><span>Colour</span><select data-role="colouring">
+            <option value="pair">Pair probability</option><option value="entropy">Positional entropy</option><option value="none">None</option></select></label>` : ""}
+          <button type="button" class="btn ghost small" data-action="svg">Download SVG</button>
+        </div>
+        <div class="dotbracket mono" data-role="dotbracket"></div>
+        <div class="rna-figure" data-role="plot"></div>
+        <div data-role="legend"></div>
+        ${ens ? `<h3>Dot plot</h3>
+        <p class="muted">Above the diagonal: base-pair probabilities (square area proportional to p). Below: pairs of the MFE structure.</p>
+        <div class="rna-figure dot" data-role="dotplot">${dotPlotSvg(data)}</div>
+        <p class="muted mono" data-role="dp-readout">&nbsp;</p>` : ""}
+        <div class="detail-head"><h3>RNAfold output</h3><span class="spacer"></span>
+          <button type="button" class="btn ghost small" data-action="copy-text">Copy</button>
+          <button type="button" class="btn ghost small" data-action="download-text">Download</button></div>
+        <pre class="rnafold-text">${escapeHtml(data.text)}</pre>
+        <p class="muted">ViennaRNA ${escapeHtml(data.version)} (Lorenz et al. 2011, Algorithms Mol Biol 6:26).</p>`;
+      const colouring = $('[data-role="colouring"]', box);
+      if (colouring) {
+        colouring.value = result.colouring;
+        colouring.addEventListener("change", () => {
+          result.colouring = colouring.value;
+          renderPlot();
+        });
+      }
+      $$("[data-kind]", box).forEach((b) => b.addEventListener("click", () => {
+        result.kind = b.dataset.kind;
+        renderPlot();
+      }));
+      $('[data-action="svg"]', box).addEventListener("click", () => {
+        download(`${data.name.replace(/[^\w.-]+/g, "_")}_${result.kind}.svg`, $(".rna-plot-svg", box).outerHTML, "image/svg+xml");
+      });
+      $('[data-action="copy-text"]', box).addEventListener("click", async (event) => {
+        event.target.textContent = (await copyText(data.text)) ? "Copied" : "Copy failed";
+      });
+      $('[data-action="download-text"]', box).addEventListener("click", () => {
+        download(`${data.name.replace(/[^\w.-]+/g, "_")}.fold`, data.text);
+      });
+      const dot = $(".dot-plot-svg", box);
+      if (dot) {
+        const prob = new Map(ens.pairs.map(([i, j, p]) => [`${i},${j}`, p]));
+        const mfe = pairTable(data.structures[0].structure);
+        const readout = $('[data-role="dp-readout"]', box);
+        dot.addEventListener("mousemove", (event) => {
+          const rect = dot.getBoundingClientRect();
+          const scale = dot.viewBox.baseVal.width / rect.width;
+          const cell = Number(dot.dataset.cell);
+          const col = Math.floor(((event.clientX - rect.left) * scale - Number(dot.dataset.left)) / cell);
+          const row = Math.floor(((event.clientY - rect.top) * scale - Number(dot.dataset.top)) / cell);
+          if (row < 0 || col < 0 || row >= data.sequence.length || col >= data.sequence.length || row === col) {
+            readout.innerHTML = "&nbsp;";
+            return;
+          }
+          const i = Math.min(row, col), j = Math.max(row, col);
+          const pair = `${data.sequence[i]}${i + 1}–${data.sequence[j]}${j + 1}`;
+          readout.textContent = `${pair}: p = ${fmt(prob.get(`${i + 1},${j + 1}`) ?? 0, 4)}${mfe[i] === j ? " · in the MFE structure" : ""}`;
+        });
+        dot.addEventListener("mouseleave", () => (readout.innerHTML = "&nbsp;"));
+      }
+      renderPlot();
+    }
+
+    async function run(button) {
+      setStatus(panel, "");
+      await busy(button, async () => {
+        try {
+          const values = readForm(form);
+          const data = await api("/rnafold", { sequence: values.sequence, settings: values.settings });
+          const kind = result && data.structures.some((s) => s.kind === result.kind) ? result.kind : "mfe";
+          result = { data, kind, colouring: result?.colouring ?? "pair" };
+          box.hidden = false;
+          render();
+        } catch (err) {
+          box.hidden = true;
+          setStatus(panel, err.message, "error");
+        }
+      });
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      run(event.submitter);
     });
   }
 
@@ -2979,6 +3272,7 @@
     });
     initAnalysis();
     initDuplex();
+    initRnafold();
     initDegenerate();
     initUniversal();
     initOligon();

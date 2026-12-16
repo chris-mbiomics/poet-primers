@@ -71,6 +71,7 @@ jobs:
           "$app" --appimage-extract-and-run --version
           "$app" --appimage-extract-and-run analyse GAGAATGTGGGCTCTCAAGC GGCGTTAGTTTAAGTCACGG
           "$app" --appimage-extract-and-run oligon --self-test
+          "$app" --appimage-extract-and-run rnafold CUACGGCGCGGCGCCCUUGGCGA -p
 
       - name: Smoke test (macOS)
         if: runner.os == 'macOS'
@@ -78,6 +79,7 @@ jobs:
           dist/pyinstaller/POET.app/Contents/MacOS/poet-primers --version
           dist/pyinstaller/POET.app/Contents/MacOS/poet-primers analyse GAGAATGTGGGCTCTCAAGC GGCGTTAGTTTAAGTCACGG
           dist/pyinstaller/POET.app/Contents/MacOS/poet-primers oligon --self-test
+          dist/pyinstaller/POET.app/Contents/MacOS/poet-primers rnafold CUACGGCGCGGCGCCCUUGGCGA -p
 
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
@@ -88,6 +90,8 @@ jobs:
           & $app analyse GAGAATGTGGGCTCTCAAGC GGCGTTAGTTTAAGTCACGG
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $app oligon --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $app rnafold CUACGGCGCGGCGCCCUUGGCGA -p
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v7
