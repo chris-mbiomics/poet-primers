@@ -412,6 +412,36 @@ def test_xiang_trimers(trimer: str, dg: float) -> None:
     assert mismatched.dg37 - perfect.dg37 == pytest.approx(dg - wc, abs=0.15)
 
 
+# Xiang et al. (2022) Supplementary Table S4: the paper's own predicted dH and
+# Tm (1 M NaCl, 100 uM total strands), one duplex per mismatch kind and two
+# Watson-Crick ones. RNA 5'->3', DNA 3'->5'.
+@pytest.mark.parametrize(
+    ("rna", "dna", "dh", "tm"),
+    [
+        ("CCACAACAGAG", "GGTGTAGTCTC", -68.305, 46),  # rA·dA
+        ("GUUGAACCUAC", "CAACTCGGATG", -108.779, 39.86),  # rA·dC
+        ("GAGCAAACGUC", "CTCGTGTGCAG", -96.757, 45.714),  # rA·dG
+        ("CUAACAUGAGG", "GATTATACTCC", -97.134, 35.965),  # rC·dA
+        ("GGACCGACG", "CCTGCCTGC", -52.823, 38.648),  # rC·dC
+        ("CUAACAUGAGG", "GATTTTACTCC", -102.101, 35.159),  # rC·dT
+        ("CCUAGAGCAUG", "GGATATCGTAC", -92.91, 43.822),  # rG·dA
+        ("CCACAGCAGAG", "GGTGTGGTCTC", -71.199, 52.715),  # rG·dG
+        ("CCUAGAGCAUG", "GGATTTCGTAC", -95.351, 47.617),  # rG·dT
+        ("GCACUAUACCG", "CGTGATCTGGC", -125.535, 40.91),  # rU·dC
+        ("GAUCAAUCCAC", "CTAGTTGGGTG", -108.147, 48.366),  # rU·dG
+        ("GGACUGACG", "CCTGTCTGC", -65.721, 42.105),  # rU·dT
+        ("ACGUAUUAUGC", "TGCATAATACG", -87.939, 47.595),  # Watson-Crick
+        ("GCAUAAUACGU", "CGTATTATGCA", -91.053, 49.154),  # Watson-Crick
+    ],
+)
+def test_xiang_matches_published_predictions(rna: str, dna: str, dh: float, tm: float) -> None:
+    cond = Conditions(oligo_nm=100_000, monovalent_mm=1000, mg_mm=0, dntp_mm=0)
+    data = duplex_thermo(rna, Hybrid.RNA_DNA, cond, dna, params=XIANG)
+    # The published parameters are rounded (dS to 0.1 cal/(K mol)).
+    assert data.dh == pytest.approx(dh, abs=0.05)
+    assert data.tm == pytest.approx(tm, abs=0.3)
+
+
 def test_xiang_rejects_uncovered_sites() -> None:
     rna = "GGUCGCAAGUCC"
     hybrid = Hybrid.RNA_DNA

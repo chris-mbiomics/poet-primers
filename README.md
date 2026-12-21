@@ -252,8 +252,13 @@ mismatches are used only with its own Watson-Crick pairs, never added to
 Sugimoto or Banerjee. It is a preprint that has not been peer-reviewed, and
 a few of its mismatch ΔH/ΔS values are very large (up to −44 kcal/mol for one
 neighbour pair) with large errors, so Tm far from 37 °C is less certain than
-ΔG°37. The Duplex Tm tab and OligoN-Design show a warning whenever it is
-selected. It covers single internal mismatches only: terminal or adjacent
+ΔG°37. POET reproduces the preprint's own predictions for all 228 duplexes
+in its Supplementary Table S4 (ΔH within 0.04 kcal/mol, Tm within 0.3 °C;
+the published parameters are rounded), and like the paper predicts their
+measured Tm to within 1.1 °C on average (0.9 °C for the 153 mismatched
+ones). Those are the duplexes the parameters were fitted to, so this checks
+the transcription, not independent accuracy. The Duplex Tm tab and
+OligoN-Design show a warning whenever it is selected. It covers single internal mismatches only: terminal or adjacent
 mismatches, unpaired ends and dangling bases are rejected.
 
 Adjacent inosines and inosines in RNA/DNA hybrids have no parameters and are
