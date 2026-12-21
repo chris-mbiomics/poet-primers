@@ -824,7 +824,38 @@
   };
   const PAIR_NAMES = {
     match: "Watson–Crick pair", wobble: "G·U wobble pair", inosine: "inosine pair", mismatch: "mismatch", unpaired: "unpaired",
+    bulge: "bulge (unpaired base)",
   };
+
+  // A binding site as the API writes it: the 3'→5' layout (one character per oligo base plus
+  // a dangling position at each end) with extra target bases, between two oligo bases, in
+  // lower case. `ins` maps the oligo position (0-based) the extra bases follow to the bases.
+  function splitSite(site) {
+    const layout = [];
+    const ins = {};
+    for (const ch of site) {
+      if (ch >= "a" && ch <= "z") {
+        const after = layout.length - 2;
+        ins[after] = (ins[after] ?? "") + ch.toUpperCase();
+      } else layout.push(ch);
+    }
+    return { layout: layout.join(""), ins };
+  }
+
+  function joinSite(layout, ins) {
+    return [...layout].map((ch, c) => ch + (ins[c - 1] ?? "").toLowerCase()).join("");
+  }
+
+  // The target strand 5'→3' of a binding site.
+  const siteStrand = (site) => [...site.replace(/-/g, "").toUpperCase()].reverse().join("");
+
+  // Pair kinds of an oligo on a layout: unpaired at the ends, bulges inside.
+  function pairKinds(oligo, layout, hybrid) {
+    const core = layout.slice(1, -1);
+    const first = core.search(/[^-]/), last = core.length - 1 - [...core].reverse().join("").search(/[^-]/);
+    return [...oligo].map((b, i) =>
+      core[i] === GAP ? (i > first && i < last ? "bulge" : "unpaired") : pairKind(b, core[i], hybrid));
+  }
   const chemOf = (hybrid) => hybrid.split("/");
   const chemTag = (chem, role = "") =>
     `<span class="chem-tag ${chem}">${chem.toUpperCase()}${role ? `<small>${role}</small>` : ""}</span>`;
@@ -845,7 +876,7 @@
   }
 
   function bondHtml(kind, oligoBase) {
-    if (kind === "unpaired") return "";
+    if (kind === "unpaired" || kind === "bulge") return "";
     if (kind === "mismatch") return '<span class="x" aria-hidden="true">×</span>';
     const n = kind === "match" && "GC".includes(oligoBase) ? 3 : 2;
     return "<i></i>".repeat(n);
@@ -894,8 +925,9 @@
     const box = $('[data-role="details"]', panel);
     const hybridInput = field(panel, "hybrid");
     let result = null;
-    // Edited binding site (3'→5', oligo length + 2) for `site.oligo`; "" is the perfect complement.
-    let site = { oligo: "", target: "" };
+    // Edited binding site (3'→5', oligo length + 2, extra target bases in lower case) for
+    // `site.oligo`; "" is the perfect complement. `strand` is the binding strand it stands for.
+    let site = { oligo: "", target: "", strand: null };
     // Earlier binding sites (for Undo), and the last result that calculated.
     let history = [];
     let lastGood = null;
@@ -917,8 +949,46 @@
     if (!/^(dna|rna)\/(dna|rna)$/.test(hybridInput.value)) hybridInput.value = "dna/dna";
 
     const save = () => storageSet(DUPLEX_KEY, readForm(form));
-    const saveSite = () => storageSet(DUPLEX_SITE_KEY, site);
+    const saveSite = () => storageSet(DUPLEX_SITE_KEY, { ...site, strand: synced });
     const normalisedOligo = () => field(panel, "sequence").value.replace(/\s/g, "").toUpperCase();
+
+    // ---- binding strand (5'→3'): the oligo's reverse complement until edited
+    const strandField = field(panel, "binding_strand");
+    const strandState = $('[data-role="strand-state"]', panel);
+    const targetChem = () => chemOf(hybridInput.value)[1];
+    const normStrand = (value) => {
+      const v = value.replace(/\s/g, "").toUpperCase();
+      return targetChem() === "rna" ? v.replace(/T/g, "U") : v.replace(/U/g, "T");
+    };
+    const reverseComplement = (opposite = field(panel, "opposite").value) => {
+      const tc = targetChem();
+      const partner = tc === "rna" && opposite === "T" ? "U" : opposite;
+      return [...normalisedOligo()].reverse().map((b) => (b === "I" ? partner : complementBase(b, tc) ?? b)).join("");
+    };
+    // The binding strand the current binding site stands for: no new alignment needed.
+    let synced = site.target && site.oligo === normalisedOligo() && typeof site.strand === "string" ? normStrand(site.strand) : null;
+    const showStrandState = () => {
+      const strand = normStrand(strandField.value);
+      const plain = !strand || strand === reverseComplement();
+      strandState.textContent = plain ? "reverse complement" : strand === synced ? "aligned" : "edited";
+      strandState.classList.toggle("custom", !plain);
+    };
+    const setStrand = (value) => {
+      strandField.value = value;
+      save();
+      showStrandState();
+    };
+    if (!strandField.value.trim()) strandField.value = reverseComplement();
+    // A binding strand that is not the reverse complement stays in view.
+    if (normStrand(strandField.value) !== reverseComplement()) strandField.closest("details").open = true;
+    showStrandState();
+    field(panel, "sequence").addEventListener("input", () => setStrand(reverseComplement()));
+    strandField.addEventListener("input", showStrandState);
+    $('[data-action="strand-revcomp"]', panel).addEventListener("click", () => {
+      setStrand(reverseComplement());
+      if (result) run(null);
+    });
+    let lastOpposite = field(panel, "opposite").value;
 
     // Strand chemistry toggles, the parameter set that applies, and RNA inosines (only I·C).
     const syncHybrid = () => {
@@ -941,7 +1011,10 @@
           const [oc, tc] = chemOf(hybridInput.value);
           hybridInput.value = row.dataset.strand === "oligo" ? `${button.dataset.chem}/${tc}` : `${oc}/${button.dataset.chem}`;
           syncHybrid();
+          strandField.value = normStrand(strandField.value);
+          if (synced) synced = normStrand(synced);
           save();
+          showStrandState();
           if (result) run(null);
         }),
       ),
@@ -964,11 +1037,20 @@
     function siteHtml(data, problem = null) {
       const [oc, tc] = chemOf(data.hybrid);
       const bad = new Set(problem?.columns ?? []);
+      const badIns = new Set(problem?.insertions ?? []);
       const flag = (c) => (bad.has(c) ? " bad" : "") + (data.target[c] !== data.complement[c] ? " edited" : "");
       const n = data.oligo.length;
       const target = data.target;
+      const ins = Object.fromEntries(data.insertions.map((x) => [x.after, x.bases]));
       const firstPaired = target.slice(1, -1).search(/[^-]/);
       const lastPaired = n - 1 - [...target.slice(1, -1)].reverse().join("").search(/[^-]/);
+      // Visual column of each layout column (extra target bases take columns of their own).
+      const vis = [];
+      let cols = 0;
+      for (let c = 0; c < n + 2; c++) {
+        vis[c] = cols++;
+        cols += (ins[c - 1] ?? "").length;
+      }
       let ruler = "", oligo = "", bonds = "", strand = "";
       for (let c = 0; c < n + 2; c++) {
         const i = c - 1;
@@ -983,25 +1065,32 @@
           strand += t === GAP
             ? (end ? `<button type="button" class="dx-cell dx-base slot" data-col="${c}" title="Add a dangling target base ${where}">+</button>` : '<span class="dx-cell"></span>')
             : `<button type="button" class="dx-cell dx-base ${tc} dangle${flag(c)}" data-col="${c}" title="Dangling base ${where}">${t}</button>`;
-          continue;
+        } else {
+          const b = data.oligo[i];
+          const kind = data.pairs[i];
+          oligo += `<span class="dx-cell dx-base ${oc} k-${kind}${b === "I" ? " ino" : ""}" title="${b}${i + 1}${kind === "bulge" ? ": bulge" : ""}">${b}</span>`;
+          bonds += `<span class="dx-bond k-${kind}${bad.has(c) ? " bad" : ""}" title="${b}${i + 1}·${t === GAP ? "–" : t}: ${PAIR_NAMES[kind]}">${bondHtml(kind, b)}</span>`;
+          strand += t === GAP
+            ? `<button type="button" class="dx-cell dx-base slot${kind === "bulge" ? " k-bulge" : ""}${flag(c)}" data-col="${c}" title="${kind === "bulge" ? "Bulge" : "Unpaired"}: no target base opposite ${b}${i + 1}">·</button>`
+            : `<button type="button" class="dx-cell dx-base ${tc} k-${kind}${flag(c)}" data-col="${c}" title="${PAIR_NAMES[kind]} opposite ${b}${i + 1}: click to change">${t}</button>`;
         }
-        const b = data.oligo[i];
-        const kind = data.pairs[i];
-        oligo += `<span class="dx-cell dx-base ${oc} k-${kind}${b === "I" ? " ino" : ""}" title="${b}${i + 1}">${b}</span>`;
-        bonds += `<span class="dx-bond k-${kind}${bad.has(c) ? " bad" : ""}" title="${b}${i + 1}·${t === GAP ? "–" : t}: ${PAIR_NAMES[kind]}">${bondHtml(kind, b)}</span>`;
-        strand += t === GAP
-          ? `<button type="button" class="dx-cell dx-base slot${flag(c)}" data-col="${c}" title="Unpaired: no target base opposite ${b}${i + 1}">·</button>`
-          : `<button type="button" class="dx-cell dx-base ${tc} k-${kind}${flag(c)}" data-col="${c}" title="${PAIR_NAMES[kind]} opposite ${b}${i + 1}: click to change">${t}</button>`;
+        [...(ins[i] ?? "")].forEach((base, k) => {
+          ruler += '<span class="dx-num"></span>';
+          oligo += '<span class="dx-cell"></span>';
+          bonds += '<span class="dx-bond"></span>';
+          strand += `<button type="button" class="dx-cell dx-base ${tc} ins${badIns.has(i) ? " bad" : ""}" data-ins="${i}:${k}" title="Extra target base (bulge) between ${data.oligo[i]}${i + 1} and ${data.oligo[i + 1]}${i + 2}: click to change or remove">${base}</button>`;
+        });
       }
-      const span = (from, to) => `style="left:${from * CELL + CELL / 2}px;width:${(to - from) * CELL}px"`;
+      const span = (from, to) => `style="left:${vis[from] * CELL + CELL / 2}px;width:${(vis[to] - vis[from]) * CELL}px"`;
       const tFirst = target.search(/[^-]/), tLast = target.length - 1 - [...target].reverse().join("").search(/[^-]/);
       const row = (cls, label, cells, end, backbone = "") =>
-        `<div class="dx-row ${cls}"><span class="dx-lab">${label}</span><span class="dx-cells" style="width:${(n + 2) * CELL}px">${backbone}${cells}</span><span class="dx-end">${end}</span></div>`;
-      const custom = data.target !== data.complement;
+        `<div class="dx-row ${cls}"><span class="dx-lab">${label}</span><span class="dx-cells" style="width:${cols * CELL}px">${backbone}${cells}</span><span class="dx-end">${end}</span></div>`;
+      const custom = data.site !== data.complement;
       return `<div class="duplex-site">
         <div class="dx-head"><h3>Binding site</h3>
           <span class="dx-summary">${data.mismatches ? `<span class="pill bad">${data.mismatches} mismatch${data.mismatches === 1 ? "" : "es"}</span>` : ""}
           ${data.pairs.includes("wobble") ? `<span class="pill wob">${data.pairs.filter((p) => p === "wobble").length} G·U</span>` : ""}
+          ${data.bulges.length ? `<span class="pill bad">${data.bulges.length} bulge${data.bulges.length === 1 ? "" : "s"}</span>` : ""}
           ${data.pairs.includes("unpaired") ? `<span class="pill">${data.pairs.filter((p) => p === "unpaired").length} unpaired</span>` : ""}
           ${data.target[0] !== GAP || data.target[n + 1] !== GAP ? `<span class="pill">dangling end${data.target[0] !== GAP && data.target[n + 1] !== GAP ? "s" : ""}</span>` : ""}
           ${!custom ? '<span class="pill good">perfect match</span>' : ""}</span>
@@ -1011,10 +1100,10 @@
         ${problem ? `<div class="site-warning" role="alert">
           <span class="sw-icon" aria-hidden="true">!</span>
           <div class="sw-body"><strong>This binding site can't be calculated.</strong> ${escapeHtml(problem.message)}.
-            ${bad.size ? "The bases involved are outlined in red; change one of them, or:" : ""}
+            ${bad.size || badIns.size ? "The bases involved are outlined in red; change one of them, or:" : ""}
             <div class="sw-actions">
               ${history.length ? '<button type="button" class="btn small" data-action="site-undo">↶ Undo last change</button>' : ""}
-              ${[...bad].some((c) => data.target[c] !== data.complement[c]) ? '<button type="button" class="btn small" data-action="site-revert">Set outlined bases back to the perfect match</button>' : ""}
+              ${[...bad].some((c) => data.target[c] !== data.complement[c]) || badIns.size ? '<button type="button" class="btn small" data-action="site-revert">Set outlined bases back to the perfect match</button>' : ""}
             </div></div></div>` : ""}
         <div class="dx-scroll">
           ${row("ruler", "", ruler, "")}
@@ -1028,7 +1117,7 @@
           <span><span class="dx-bond k-wobble"><i></i><i></i></span>G·U wobble</span>
           <span><span class="dx-bond k-inosine"><i></i><i></i></span>inosine</span>
           <span><span class="dx-bond k-mismatch"><span class="x">×</span></span>mismatch</span>
-          <span class="muted">Click a target base to introduce a mismatch, unpair an end or add a dangling base.</span>
+          <span class="muted">Click a target base to introduce a mismatch, unpair or bulge a base, or add a dangling base; edit the binding strand to add target bases.</span>
         </div>
       </div>`;
     }
@@ -1042,6 +1131,7 @@
 
     function openPopover(button) {
       closePopover();
+      if (button.dataset.ins) return openInsertionPopover(button);
       const { data } = result;
       const [, tc] = chemOf(data.hybrid);
       const c = Number(button.dataset.col);
@@ -1051,17 +1141,43 @@
       const oligoBase = flank ? null : data.oligo[i];
       const current = data.target[c];
       const bases = ["A", "C", "G", tc === "rna" ? "U" : "T"];
-      const paired = data.pairs.filter((p) => p !== "unpaired").length;
+      const paired = data.pairs.filter((p) => p !== "unpaired" && p !== "bulge").length;
       const options = bases.map((base) => {
         const kind = flank ? "dangle" : pairKind(oligoBase, base, data.hybrid);
         const label = flank ? "dangling base" : PAIR_NAMES[kind];
         return `<button type="button" class="pop-base ${tc} k-${kind}${base === current ? " current" : ""}" data-base="${base}" title="${label}"><b>${base}</b><small>${flank ? "dangling" : kind === "match" ? "match" : kind === "mismatch" ? "mismatch" : kind}</small></button>`;
       });
       const canRemove = flank ? current !== GAP : current !== GAP && paired > 2;
-      options.push(`<button type="button" class="pop-base none${current === GAP ? " current" : ""}" data-base="${GAP}" ${canRemove || current === GAP ? "" : "disabled"} title="${flank ? "No dangling base" : "Leave unpaired (and everything from here to the nearer end)"}"><b>–</b><small>none</small></button>`);
+      const inside = !flank && i > data.pairs.findIndex((p) => p !== "unpaired") && i < data.pairs.findLastIndex((p) => p !== "unpaired");
+      options.push(`<button type="button" class="pop-base none${current === GAP ? " current" : ""}" data-base="${GAP}" ${canRemove || current === GAP ? "" : "disabled"} title="${flank ? "No dangling base" : inside ? "Leave unpaired (a bulge in the oligo)" : "Leave unpaired"}"><b>–</b><small>${!flank && inside ? "bulge" : "none"}</small></button>`);
       const title = flank
         ? `Target base past the oligo's ${c === 0 ? "5′" : "3′"} end`
         : `Target base opposite <b>${oligoBase}${i + 1}</b>`;
+      showPopover(button, title, options, (base) => editSite(c, base));
+    }
+
+    // Extra target base (a bulge in the target): change it, or remove it.
+    function openInsertionPopover(button) {
+      const { data } = result;
+      const [, tc] = chemOf(data.hybrid);
+      const [after, k] = button.dataset.ins.split(":").map(Number);
+      const current = button.textContent;
+      const options = ["A", "C", "G", tc === "rna" ? "U" : "T"].map((base) =>
+        `<button type="button" class="pop-base ${tc}${base === current ? " current" : ""}" data-base="${base}" title="Extra target base"><b>${base}</b><small>bulge</small></button>`);
+      options.push(`<button type="button" class="pop-base none" data-base="${GAP}" title="Remove this target base"><b>–</b><small>remove</small></button>`);
+      const title = `Extra target base between <b>${data.oligo[after]}${after + 1}</b> and <b>${data.oligo[after + 1]}${after + 2}</b>`;
+      showPopover(button, title, options, (base) => {
+        const ins = Object.fromEntries(data.insertions.map((x) => [x.after, x.bases]));
+        const bases = [...ins[after]];
+        if (base === GAP) bases.splice(k, 1);
+        else bases[k] = base;
+        if (bases.length) ins[after] = bases.join("");
+        else delete ins[after];
+        setSite(data.oligo, joinSite(data.target, ins));
+      });
+    }
+
+    function showPopover(button, title, options, pick) {
       popover = document.createElement("div");
       popover.className = "dx-pop";
       popover.setAttribute("role", "menu");
@@ -1077,46 +1193,48 @@
       $(".pop-base:not([disabled])", popover)?.focus();
       popover.addEventListener("click", (event) => {
         event.stopPropagation();
-        const pick = event.target.closest(".pop-base");
-        if (!pick || pick.disabled) return;
+        const choice = event.target.closest(".pop-base");
+        if (!choice || choice.disabled) return;
         closePopover();
-        editSite(c, pick.dataset.base);
+        pick(choice.dataset.base);
       });
     }
 
     document.addEventListener("click", (event) => {
-      if (popover && !popover.contains(event.target) && !event.target.closest("[data-col]")) closePopover();
+      if (popover && !popover.contains(event.target) && !event.target.closest("[data-col], [data-ins]")) closePopover();
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closePopover();
     });
+
+    // Extra target bases must sit between two paired oligo bases.
+    const keepInsertions = (layout, ins) =>
+      Object.fromEntries(Object.entries(ins).filter(([after]) => layout[Number(after) + 1] !== GAP && layout[Number(after) + 2] !== GAP));
 
     function editSite(c, base) {
       const { data } = result;
       const [, tc] = chemOf(data.hybrid);
       const n = data.oligo.length;
       const t = [...data.target];
+      const core = t.slice(1, -1);
+      const first = core.findIndex((x) => x !== GAP), last = n - 1 - [...core].reverse().findIndex((x) => x !== GAP);
+      const i = c - 1;
       if (c === 0 || c === n + 1) {
         t[c] = base;
       } else if (base === GAP) {
-        // Unpair from this position to the nearer end of the paired run, and drop the dangling base there.
-        const core = t.slice(1, -1);
-        const first = core.findIndex((x) => x !== GAP), last = n - 1 - [...core].reverse().findIndex((x) => x !== GAP);
-        const i = c - 1;
-        const [from, to] = i - first <= last - i ? [first, i] : [i, last];
-        for (let k = from; k <= to; k++) t[k + 1] = GAP;
-        if (from === first) t[0] = GAP;
-        if (to === last) t[n + 1] = GAP;
+        // Inside the duplex this is a bulge; at an end of it, the duplex gets shorter.
+        t[c] = GAP;
+        if (i === first) t[0] = GAP;
+        if (i === last) t[n + 1] = GAP;
         if (t.slice(1, -1).filter((x) => x !== GAP).length < 2) return;
       } else {
-        // Pairing an unpaired base pairs everything between it and the paired run (no bulges).
         t[c] = base;
-        const i = c - 1;
-        const others = t.slice(1, -1).flatMap((x, k) => (k !== i && x !== GAP ? [k] : []));
-        const from = Math.min(i, ...others), to = Math.max(i, ...others);
+        // Pairing a base past an end pairs everything between it and the duplex.
+        const [from, to] = i < first ? [i, first] : i > last ? [last, i] : [i, i];
         for (let k = from; k <= to; k++) if (t[k + 1] === GAP) t[k + 1] = complementBase(data.oligo[k], tc);
       }
-      setSite(data.oligo, t.join(""));
+      const ins = Object.fromEntries(data.insertions.map((x) => [x.after, x.bases]));
+      setSite(data.oligo, joinSite(t.join(""), keepInsertions(t.join(""), ins)));
     }
 
     // Change the binding site (remembering the old one for Undo) and recalculate.
@@ -1125,7 +1243,7 @@
       if (history.length > 100) history.shift();
       site = { oligo, target };
       saveSite();
-      run(null);
+      run(null, { siteEdit: true });
     }
 
     function undoSite() {
@@ -1133,7 +1251,7 @@
       const target = history.pop();
       site = { oligo: target ? result.data.oligo : "", target };
       saveSite();
-      run(null);
+      run(null, { siteEdit: true });
     }
 
     // Put the outlined (unsupported) target bases back to the perfect complement.
@@ -1141,23 +1259,22 @@
       const { data, problem } = result;
       const t = [...data.target];
       for (const c of problem?.columns ?? []) t[c] = data.complement[c];
-      // Re-pairing an unpaired base must not leave a bulge: pair everything up to the run.
       const n = data.oligo.length;
-      const core = t.slice(1, -1), paired = core.flatMap((x, k) => (x !== GAP ? [k] : []));
-      for (let k = Math.min(...paired); k <= Math.max(...paired); k++) if (t[k + 1] === GAP) t[k + 1] = data.complement[k + 1];
-      if (core[0] === GAP) t[0] = GAP;
-      if (core[n - 1] === GAP) t[n + 1] = GAP;
-      setSite(data.oligo, t.join(""));
+      if (t[1] === GAP) t[0] = GAP;
+      if (t[n] === GAP) t[n + 1] = GAP;
+      const ins = Object.fromEntries(data.insertions.filter((x) => !(problem?.insertions ?? []).includes(x.after)).map((x) => [x.after, x.bases]));
+      setSite(data.oligo, joinSite(t.join(""), keepInsertions(t.join(""), ins)));
     }
 
     box.addEventListener("click", (event) => {
-      const cell = event.target.closest("[data-col]");
+      const cell = event.target.closest("[data-col], [data-ins]");
       if (cell && result) {
         event.stopPropagation();
-        if (popover && popover.dataset.for === cell.dataset.col) closePopover();
+        const key = cell.dataset.col ?? `i${cell.dataset.ins}`;
+        if (popover && popover.dataset.for === key) closePopover();
         else {
           openPopover(cell);
-          popover.dataset.for = cell.dataset.col;
+          popover.dataset.for = key;
         }
         return;
       }
@@ -1170,7 +1287,7 @@
       if (site.target) history.push(site.target);
       site = { oligo: "", target: "" };
       saveSite();
-      run(null);
+      run(null, { siteEdit: true });
     }
 
     // ---- results
@@ -1272,7 +1389,12 @@
       status?.append(" ", reset);
     }
 
-    async function run(button) {
+    // A binding site in a target chemistry (lower-case extra bases included).
+    const siteChem = (value, tc) =>
+      tc === "rna" ? value.replace(/T/g, "U").replace(/t/g, "u") : value.replace(/U/g, "T").replace(/u/g, "t");
+
+    // `siteEdit`: the binding site was changed in the view, so the binding strand follows it.
+    async function run(button, { siteEdit = false } = {}) {
       setStatus(panel, "");
       closePopover();
       await busy(button, async () => {
@@ -1285,10 +1407,23 @@
             site = { oligo: "", target: "" };
             history = [];
           }
+          // An edited binding strand is aligned to the oligo; otherwise the binding site is used.
+          const strand = normStrand(strandField.value);
+          const revcomp = reverseComplement();
+          let bindingStrand = "";
+          if (!siteEdit && strand && strand !== synced) {
+            if (strand !== revcomp) bindingStrand = strand;
+            else if (site.target) {
+              history.push(site.target);
+              site = { oligo: "", target: "" };
+              saveSite();
+            }
+          }
           const body = {
             sequence: values.sequence,
             hybrid: values.hybrid,
-            target: site.target,
+            target: bindingStrand ? "" : site.target,
+            binding_strand: bindingStrand,
             dna_params: values.dna_params,
             rna_params: values.rna_params,
             rna_dna_params: values.rna_dna_params,
@@ -1300,18 +1435,39 @@
             result = { data: await api("/duplex", body) };
             lastGood = result.data;
           } catch (err) {
-            if (!site.target || !err.data?.columns) throw err;
+            if (bindingStrand || !site.target || !err.data?.columns) throw err;
             // The oligo is fine; only the edited binding site isn't covered by the parameters.
             const perfect = await api("/duplex", { ...body, target: "" });
             const [, tc] = chemOf(perfect.hybrid);
-            const target = tc === "rna" ? site.target.replace(/T/g, "U") : site.target.replace(/U/g, "T");
-            const pairs = [...perfect.oligo].map((b, i) => pairKind(b, target[i + 1], perfect.hybrid));
+            const edited = siteChem(site.target, tc);
+            const { layout, ins } = splitSite(edited);
+            const pairs = pairKinds(perfect.oligo, layout, perfect.hybrid);
             result = {
-              data: { ...perfect, target, pairs, mismatches: pairs.filter((p) => p === "mismatch").length },
-              problem: { message: err.message.replace(/\.$/, ""), columns: err.data.columns },
+              data: {
+                ...perfect, target: layout, site: edited, pairs, bulges: [],
+                insertions: Object.entries(ins).map(([after, bases]) => ({ after: Number(after), bases })),
+                mismatches: pairs.filter((p) => p === "mismatch").length,
+              },
+              problem: { message: err.message.replace(/\.$/, ""), columns: err.data.columns, insertions: err.data.insertions ?? [] },
             };
           }
-          if (site.target) site = { oligo: result.data.oligo, target: result.data.target };
+          const data = result.data;
+          if (bindingStrand) {
+            if (site.target) history.push(site.target);
+            site = { oligo: data.oligo, target: data.site };
+            synced = strand;
+          } else if (site.target) {
+            site = { oligo: data.oligo, target: data.site };
+          }
+          if (siteEdit) {
+            // The binding strand follows the edited site (without flanks past the dangling bases).
+            const edited = siteStrand(site.target || data.site);
+            strandField.value = edited;
+            save();
+            synced = edited;
+          } else if (!site.target) synced = revcomp;
+          saveSite();
+          showStrandState();
           box.hidden = false;
           render();
         } catch (err) {
@@ -1333,14 +1489,18 @@
     );
     // "Inosine pairs with" sets the base opposite every inosine, also in an edited binding site.
     field(panel, "opposite").addEventListener("change", () => {
+      // A binding strand that was the reverse complement stays one.
+      if (normStrand(strandField.value) === reverseComplement(lastOpposite)) setStrand(reverseComplement());
+      lastOpposite = field(panel, "opposite").value;
       if (site.target && result) {
         const [, tc] = chemOf(result.data.hybrid);
         const base = field(panel, "opposite").value;
-        const t = [...site.target];
+        const { layout, ins } = splitSite(site.target);
+        const t = [...layout];
         [...result.data.oligo].forEach((b, i) => {
           if (b === "I" && t[i + 1] !== GAP) t[i + 1] = tc === "rna" && base === "T" ? "U" : base;
         });
-        setSite(site.oligo, t.join(""));
+        setSite(site.oligo, joinSite(t.join(""), ins));
         return;
       }
       if (result) run(null);

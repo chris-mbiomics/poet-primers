@@ -4,8 +4,10 @@ The nearest-neighbour calculation is Biopython's ``Bio.SeqUtils.MeltingTemp``
 (``Tm_NN``, ``salt_correction`` and ``chem_correction``). An oligo (5'→3')
 is paired with a target strand (3'→5'), which is its perfect complement
 unless a binding site is given: the target may then carry mismatches, leave
-the oligo's ends unpaired, or continue one base past either oligo end
-(dangling ends). Parameter tables, all from Biopython:
+the oligo's ends unpaired, continue one base past either oligo end
+(dangling ends) or, in DNA/DNA, leave bases of either strand unpaired inside
+the duplex (bulges, see ``find_bulges``). Parameter tables, all from
+Biopython unless noted:
 
 * DNA/DNA: SantaLucia (1998) unified parameters (``DNA_NN3``, the default),
   SantaLucia & Hicks (2004), Sugimoto et al. (1996) or Breslauer et al.
@@ -14,7 +16,8 @@ the oligo's ends unpaired, or continue one base past either oligo end
   (``DNA_IMM1``); terminal mismatches from SantaLucia & Peyret (2001)
   (``DNA_TMM1``); dangling ends from Bommarito et al. (2000) (``DNA_DE1``).
   Runs of adjacent internal mismatches without measured parameters are
-  internal loops (see ``internal_loops``).
+  internal loops (see ``internal_loops``). Single-base bulges from Tanaka et
+  al. (2004), longer ones from SantaLucia & Hicks (2004).
 * RNA/RNA: Chen et al. (2012) (``RNA_NN3``, the default; includes G·U
   wobble pairs), Xia et al. (1998) or Freier et al. (1986); dangling ends
   from Turner & Mathews (2010) (``RNA_DE1``). I·C pairs come from Wright et
@@ -50,7 +53,7 @@ import itertools
 import math
 import re
 import statistics
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -294,32 +297,75 @@ INTERNAL_LOOP_DG37: Mapping[int, float] = {
     12: 5.2, 14: 5.4, 16: 5.6, 18: 5.8, 20: 5.9, 25: 6.3, 30: 6.6,
 }  # fmt: skip
 
+# SantaLucia & Hicks (2004) DNA bulge initiation ΔG°37 (kcal/mol, ΔH = 0) by
+# the number of unpaired bases; the same values as MELTING 5's
+# Santalucia2004longbulge.xml. Only used for bulges of two or more bases.
+BULGE_DG37: Mapping[int, float] = {
+    1: 4.0, 2: 2.9, 3: 3.1, 4: 3.2, 5: 3.3, 6: 3.5, 7: 3.7, 8: 3.9, 9: 4.1, 10: 4.3,
+    12: 4.5, 14: 4.8, 16: 5.0, 18: 5.2, 20: 5.3, 25: 5.6, 30: 5.9,
+}  # fmt: skip
+
+# Tanaka et al. (2004) Biochemistry 43:7143, single-base DNA bulges (1 M NaCl),
+# as in MELTING 5's Tanaka2004bulge.xml: ΔH (kcal/mol) and ΔS (cal/K mol) of
+# the whole bulge, 5'-XBY-3' / 3'-X'Y'-5' keyed "XBY" (B is the bulged base,
+# X·X' and Y·Y' the Watson-Crick closing pairs). They replace the X·X'/Y·Y'
+# stack the bulge interrupts.
+TANAKA_BULGE: Mapping[str, tuple[float, float]] = _pairs("""
+    AAA -4 -17.5    AAT -13.5 -44.6  AAC 10.2 25.8    AAG -0.2 -4.6
+    ATA 9.8 24.7    ATT -19.5 -61.8  ATC -4.8 -20     ATG 5.6 12.9
+    ACA 6.1 14      ACT -3.4 -15.3   ACC -29.1 -91.3  ACG -1.2 -7.4
+    AGA 15.5 43.1   AGT 5.3 10.6     AGC -7.2 -28.4   AGG 5.7 14.4
+    TAA 15.3 38.5   TAT 19.8 56.7    TAC -2.3 -12.7   TAG 15 40.4
+    TTA -2.7 -16    TTT -8.2 -30.1   TTC 8.8 23.2     TTG 7 17.5
+    TCA 1.6 -3.9    TCT 9.9 30.5     TCC -15.2 -48.7  TCG -0.7 -7
+    TGA -12.3 -47   TGT 20.9 59.8    TGC 2.6 1.6      TGG -9.2 -31.4
+    CAA -14.4 -46.6 CAT -7 -25.8     CAC 4.3 8.8      CAG -2.9 -13
+    CTA -18.7 -61.7 CTT -4.6 -17     CTC -14.5 -48.1  CTG -4.7 -18.8
+    CCA 5.8 13.4    CCT -5.3 -24.8   CCC -2.6 -9.4    CCG 9.1 24.4
+    CGA -14.7 -49.6 CGT 2.1 6.5      CGC -4.4 -17.8   CGG -16.4 -51.6
+    GAA -6.8 -25.2  GAT -9.8 -35.6   GAC -4.8 -18.3   GAG -6.5 -21
+    GTA -7.4 -27    GTT 1.8 -0.6     GTC -12.3 -40    GTG -2.3 -10
+    GCA -2.1 -12.5  GCT -3.5 -16.1   GCC 0.4 -1       GCG 13.8 42.9
+    GGA 2.7 3.6     GGT -1.2 -9.3    GGC -1.7 -7.2    GGG 3.5 8.5
+""")
+
 #: Temperature (K) at which the loop initiation ΔG is all entropy.
 _T37 = KELVIN + 37
 
 
-def internal_loop_dg37(size: int) -> float:
-    """Initiation ΔG°37 (kcal/mol) of a DNA internal loop of ``size`` unpaired bases.
+def _initiation_dg37(table: Mapping[int, float], size: int) -> float:
+    """Tabulated loop initiation; other sizes are extrapolated from the next
+    smaller one with the Jacobson-Stockmayer term, 2.44 RT ln(n / m)."""
+    if size in table:
+        return table[size]
+    base = max(k for k in table if k < size)
+    return table[base] + 2.44 * GAS_CONSTANT * _T37 / 1000 * math.log(size / base)
 
-    Sizes between or past the tabulated ones are extrapolated from the next
-    smaller one with the Jacobson-Stockmayer term, 2.44 RT ln(n / m).
-    """
-    if size in INTERNAL_LOOP_DG37:
-        return INTERNAL_LOOP_DG37[size]
-    base = max(k for k in INTERNAL_LOOP_DG37 if k < size)
-    return INTERNAL_LOOP_DG37[base] + 2.44 * GAS_CONSTANT * _T37 / 1000 * math.log(size / base)
+
+def internal_loop_dg37(size: int) -> float:
+    """Initiation ΔG°37 (kcal/mol) of a DNA internal loop of ``size`` unpaired bases."""
+    return _initiation_dg37(INTERNAL_LOOP_DG37, size)
+
+
+def bulge_dg37(size: int) -> float:
+    """Initiation ΔG°37 (kcal/mol) of a DNA bulge of ``size`` unpaired bases."""
+    return _initiation_dg37(BULGE_DG37, size)
 
 
 class BindingSiteError(ValueError):
     """The binding site has pairs the parameters do not cover.
 
     ``columns`` are the offending positions in the ``len(oligo) + 2`` target
-    layout (see ``parse_target``).
+    layout (see ``parse_target``); ``insertions`` the oligo positions after
+    which offending extra target bases sit.
     """
 
-    def __init__(self, message: str, columns: Sequence[int] = ()) -> None:
+    def __init__(
+        self, message: str, columns: Sequence[int] = (), insertions: Sequence[int] = ()
+    ) -> None:
         super().__init__(message)
         self.columns = tuple(sorted(set(columns)))
+        self.insertions = tuple(sorted(set(insertions)))
 
 
 class PairKind(enum.Enum):
@@ -327,7 +373,26 @@ class PairKind(enum.Enum):
     WOBBLE = "wobble"  # G·U in RNA/RNA
     INOSINE = "inosine"
     MISMATCH = "mismatch"
-    UNPAIRED = "unpaired"  # no target base opposite
+    UNPAIRED = "unpaired"  # no target base opposite, at an end of the duplex
+    BULGE = "bulge"  # no target base opposite, inside the duplex
+
+
+@dataclass(frozen=True)
+class Insertion:
+    """Extra target bases (a bulge in the target) between two oligo bases."""
+
+    after: int  # 0-based oligo position; the bases face the gap to ``after + 1``
+    bases: str  # 3'→5', in the target's chemistry
+
+
+@dataclass(frozen=True)
+class Bulge:
+    """Unpaired bases inside a DNA/DNA duplex, between two Watson-Crick pairs."""
+
+    left: int  # oligo position of the closing pair on the oligo's 5' side
+    right: int  # oligo position of the closing pair on its 3' side
+    strand: str  # "oligo" or "target": the strand with the unpaired bases
+    bases: str  # oligo 5'→3' or target 3'→5'
 
 
 @dataclass(frozen=True)
@@ -370,9 +435,12 @@ class DuplexAnalysis:
     # oligo[i]; target[0] and target[-1] are dangling bases past the oligo's
     # 5' and 3' ends. GAP where there is no base.
     target: str
+    insertions: tuple[Insertion, ...]  # target bases between oligo bases (bulges)
+    site: str  # ``target`` with the insertions in lower case (``parse_target``'s form)
     complement: str  # the perfectly matched target, same layout
     pairs: tuple[PairKind, ...]  # one per oligo base
     mismatches: int  # mismatched pairs (wobbles and inosines not counted)
+    bulges: tuple[Bulge, ...]
     hybrid: Hybrid
     params: Params
     length: int
@@ -437,51 +505,90 @@ def complement_strand(oligo: str, hybrid: Hybrid, opposite: Sequence[str] = ()) 
     return _chemistry(out, hybrid.target_is_rna)
 
 
+def split_site(site: str) -> tuple[str, dict[int, str]]:
+    """Split a binding site in ``parse_target``'s form into its ``len(oligo) + 2``
+    layout and the extra target bases, keyed by the oligo position they follow."""
+    layout: list[str] = []
+    insertions: dict[int, str] = {}
+    for ch in site:
+        if ch.islower():
+            after = len(layout) - 2  # layout column c faces oligo position c - 1
+            insertions[after] = insertions.get(after, "") + ch.upper()
+        else:
+            layout.append(ch)
+    return "".join(layout), insertions
+
+
+def join_site(layout: str, insertions: Mapping[int, str]) -> str:
+    """Inverse of ``split_site``."""
+    out = []
+    for c, ch in enumerate(layout):
+        out.append(ch)
+        out.append(insertions.get(c - 1, "").lower())
+    return "".join(out)
+
+
 def parse_target(target: str, oligo: str, hybrid: Hybrid, opposite: str = "C") -> str:
-    """Validate a binding site and return it as ``len(oligo) + 2`` characters.
+    """Validate a binding site and return it in normal form.
 
     ``target`` is read 3'→5' and has either one base per oligo base or one
     more at each end (dangling bases past the oligo's 5' and 3' ends).
-    ``-`` or ``.`` mark positions without a base; inside the oligo they may
-    only leave its ends unpaired. An empty target is the perfect complement,
-    with every inosine facing ``opposite``.
+    ``-`` or ``.`` mark positions without a base: at the ends they leave the
+    oligo unpaired, inside the duplex they are bulged oligo bases. Lower-case
+    bases are extra target bases between two oligo bases inside the duplex
+    (a bulge in the target); a site written entirely in lower case is read as upper case. An
+    empty target is the perfect complement, with every inosine facing
+    ``opposite``. The normal form has the dangling positions, upper-case
+    target bases in the target's chemistry and lower-case extra bases (see
+    ``split_site``).
 
     Raises:
         ValueError: on a malformed binding site.
     """
     n = len(oligo)
-    target = "".join(target.split()).upper().replace(".", GAP)
+    target = "".join(target.split()).replace(".", GAP)
     if not target:
         return GAP + complement_strand(oligo, hybrid, [opposite] * n) + GAP
-    bad = sorted(set(target) - set("ACGTU" + GAP))
+    if not any(ch.isupper() for ch in target):
+        target = target.upper()
+    bad = sorted(set(target.upper()) - set("ACGTU" + GAP))
     if bad:
         raise ValueError(f"Not a target base: {', '.join(bad)} (use A, C, G, T, U or -)")
-    if len(target) == n:
+    layout_length = sum(not ch.islower() for ch in target)
+    if layout_length == n:
         target = GAP + target + GAP
-    elif len(target) != n + 2:
+    elif layout_length != n + 2:
         raise ValueError(
             f"The binding site needs {n} bases (one per oligo base), or {n + 2} with "
-            f"a dangling base at each end; got {len(target)}"
+            f"a dangling base at each end; got {layout_length}"
         )
-    target = _chemistry(target, hybrid.target_is_rna)
-    core = target[1:-1]
-    paired = core.strip(GAP)
-    if GAP in paired:
-        raise ValueError("Bulges are not supported: only the oligo's ends may be unpaired")
-    if len(paired) < 2:
+    layout, insertions = split_site(target)
+    layout = _chemistry(layout, hybrid.target_is_rna)
+    insertions = {k: _chemistry(v, hybrid.target_is_rna) for k, v in insertions.items()}
+    core = layout[1:-1]
+    if len(core.replace(GAP, "")) < 2:
         raise ValueError("At least 2 oligo bases must be paired with the target")
-    if (core[0] == GAP and target[0] != GAP) or (core[-1] == GAP and target[-1] != GAP):
+    if (core[0] == GAP and layout[0] != GAP) or (core[-1] == GAP and layout[-1] != GAP):
         raise ValueError("A dangling target base needs the oligo's end base to be paired")
-    return target
+    first = len(core) - len(core.lstrip(GAP))
+    last = len(core.rstrip(GAP)) - 1
+    for after in insertions:
+        if not first <= after < last:
+            raise ValueError("Extra target bases (lower case) must sit inside the duplex")
+    return join_site(layout, insertions)
 
 
 def classify_pairs(oligo: str, target: str, hybrid: Hybrid) -> tuple[PairKind, ...]:
     """Kind of base pair at every oligo position (``target`` as ``parse_target``)."""
+    layout, _ = split_site(target)
     comp = complement_strand(oligo.replace(INOSINE, "A"), hybrid)
+    core = layout[1:-1]
+    first = len(core) - len(core.lstrip(GAP))
+    last = len(core.rstrip(GAP)) - 1
     out = []
-    for o, t, c in zip(oligo, target[1:-1], comp, strict=True):
+    for i, (o, t, c) in enumerate(zip(oligo, core, comp, strict=True)):
         if t == GAP:
-            out.append(PairKind.UNPAIRED)
+            out.append(PairKind.BULGE if first < i < last else PairKind.UNPAIRED)
         elif o == INOSINE:
             out.append(PairKind.INOSINE)
         elif t == c:
@@ -490,6 +597,51 @@ def classify_pairs(oligo: str, target: str, hybrid: Hybrid) -> tuple[PairKind, .
             out.append(PairKind.WOBBLE)
         else:
             out.append(PairKind.MISMATCH)
+    return tuple(out)
+
+
+def find_bulges(
+    oligo: str, target: str, pairs: Sequence[PairKind], hybrid: Hybrid
+) -> tuple[Bulge, ...]:
+    """Bulges in a binding site (``target`` as ``parse_target``), oligo 5'→3'.
+
+    Raises:
+        BindingSiteError: on a bulge outside DNA/DNA, without a Watson-Crick
+            pair on each side, or facing extra target bases (an asymmetric
+            internal loop).
+    """
+    _, insertions = split_site(target)
+    out = []
+    i = 0
+    while i < len(pairs):
+        if pairs[i] is not PairKind.BULGE:
+            i += 1
+            continue
+        j = i
+        while pairs[j + 1] is PairKind.BULGE:
+            j += 1
+        out.append(Bulge(i - 1, j + 1, "oligo", oligo[i : j + 1]))
+        i = j + 1
+    out += [Bulge(k, k + 1, "target", bases) for k, bases in insertions.items()]
+    out.sort(key=lambda b: (b.left, b.strand))
+    for b in out:
+        columns = range(b.left + 1, b.right + 2)
+        extra = [k for k in insertions if b.left <= k < b.right]
+        if hybrid is not Hybrid.DNA_DNA:
+            raise BindingSiteError(
+                "Bulges (unpaired bases inside the duplex) are only covered for DNA/DNA",
+                columns,
+                extra,
+            )
+        if b.strand == "oligo" and extra:
+            raise BindingSiteError(
+                "Unpaired bases facing each other form an internal loop, which is only "
+                "covered for mismatched pairs",
+                columns,
+                extra,
+            )
+        if pairs[b.left] is not PairKind.MATCH or pairs[b.right] is not PairKind.MATCH:
+            raise BindingSiteError("A bulge needs a Watson-Crick pair on each side", columns, extra)
     return tuple(out)
 
 
@@ -596,17 +748,46 @@ class _Biopython:
         return ()
 
 
+def biopython_tables(hybrid: Hybrid, params: Params) -> dict[str, Table]:
+    """``Tm_NN``'s tables for a duplex type and parameter set (keys with T for U)."""
+    if hybrid is Hybrid.DNA_DNA:
+        assert isinstance(params, DnaParams)
+        return {
+            "nn_table": _DNA_TABLES[params],
+            "tmm_table": MeltingTemp.DNA_TMM1,
+            "imm_table": MeltingTemp.DNA_IMM1,
+            "de_table": MeltingTemp.DNA_DE1,
+        }
+    if hybrid is Hybrid.RNA_RNA:
+        assert isinstance(params, RnaParams)
+        return {
+            "nn_table": _RNA_TABLES[params],
+            "tmm_table": _NO_TABLE,
+            "imm_table": _RNA_INOSINE_TABLE,
+            "de_table": MeltingTemp.RNA_DE1,
+        }
+    assert isinstance(params, RnaDnaParams)
+    nn, imm = _HYBRID_TABLES[params]
+    # Terminal mismatches and dangling ends are rejected earlier.
+    return {"nn_table": nn, "tmm_table": _NO_TABLE, "imm_table": imm, "de_table": _NO_TABLE}
+
+
 def _biopython_args(
     oligo: str,
     target: str,
     hybrid: Hybrid,
     params: Params,
     loops: Sequence[tuple[int, int]] = (),
+    bulged: Collection[int] = (),
 ) -> _Biopython:
+    """``target`` is a ``len(oligo) + 2`` layout; ``bulged`` oligo positions
+    are left out, so the pairs around a bulge stack on each other."""
     top = "." + oligo.replace("U", "T") + "."
     bottom = target.replace("U", "T").replace(GAP, ".")
     kept = [
-        (a, b, c) for c, (a, b) in enumerate(zip(top, bottom, strict=True)) if a != "." or b != "."
+        (a, b, c)
+        for c, (a, b) in enumerate(zip(top, bottom, strict=True))
+        if (a != "." or b != ".") and c - 1 not in bulged
     ]
     if hybrid is Hybrid.DNA_RNA:  # Biopython's hybrid tables want the RNA strand on top.
         kept = [(b, a, c) for a, b, c in reversed(kept)]
@@ -615,31 +796,12 @@ def _biopython_args(
     c_seq = "".join(b for _, b in cols)
     lead = len(seq) - len(seq.lstrip(".")) - (len(c_seq) - len(c_seq.lstrip(".")))
     paired = "".join(a for a, b in cols if "." not in (a, b))
-    tables: dict[str, Table]
-    if hybrid is Hybrid.DNA_DNA:
-        assert isinstance(params, DnaParams)
+    tables = biopython_tables(hybrid, params)
+    if loops:
         # Steps inside internal loops count zero (measured ones are subtracted later).
         steps = (_mismatch_step(oligo, target, k) for i, j in loops for k in range(i, j))
         unmeasured = {key: (0.0, 0.0) for key, value in steps if value is None}
-        tables = {
-            "nn_table": _DNA_TABLES[params],
-            "tmm_table": MeltingTemp.DNA_TMM1,
-            "imm_table": {**MeltingTemp.DNA_IMM1, **unmeasured},
-            "de_table": MeltingTemp.DNA_DE1,
-        }
-    elif hybrid is Hybrid.RNA_RNA:
-        assert isinstance(params, RnaParams)
-        tables = {
-            "nn_table": _RNA_TABLES[params],
-            "tmm_table": _NO_TABLE,
-            "imm_table": _RNA_INOSINE_TABLE,
-            "de_table": MeltingTemp.RNA_DE1,
-        }
-    else:
-        assert isinstance(params, RnaDnaParams)
-        nn, imm = _HYBRID_TABLES[params]
-        # Terminal mismatches and dangling ends are rejected earlier.
-        tables = {"nn_table": nn, "tmm_table": _NO_TABLE, "imm_table": imm, "de_table": _NO_TABLE}
+        tables["imm_table"] = {**tables["imm_table"], **unmeasured}
     return _Biopython(
         seq.strip("."),
         c_seq.strip("."),
@@ -650,6 +812,55 @@ def _biopython_args(
         c_seq,
         tuple(c for _, _, c in kept),
     )
+
+
+def table_step(tables: Mapping[str, Table], key: str) -> tuple[float, float]:
+    """ΔH and ΔS of a neighbour pair, looked up as ``Tm_NN`` does."""
+    for table in (tables["imm_table"], tables["nn_table"]):
+        for k in (key, key[::-1]):
+            if k in table:
+                return table[k]
+    raise KeyError(key)
+
+
+def bulge_value(
+    closing: tuple[str, str, str, str], strand: str, bases: str, nn_table: Table
+) -> tuple[float, float]:
+    """ΔH and ΔS of a DNA/DNA bulge, closing pairs and stacking included.
+
+    ``closing`` is (oligo left, oligo right, target left, target right): the
+    bases of the closing pairs, oligo 5'→3'. A single-base bulge is Tanaka et
+    al.'s (2004) measured value for the whole region. A longer one is
+    SantaLucia & Hicks' (2004) initiation plus the terminal A·T penalty for
+    each A·T closing pair, without stacking across the bulge.
+    """
+    o_left, o_right, t_left, t_right = closing
+    if len(bases) == 1:  # read 5'→3' along the bulged strand
+        return TANAKA_BULGE[
+            o_left + bases + o_right if strand == "oligo" else t_right + bases + t_left
+        ]
+    dh, ds = 0.0, -1000 * bulge_dg37(len(bases)) / _T37
+    at_h, at_s = nn_table["init_A/T"]
+    for base in (o_left, o_right):
+        if base in "AT":
+            dh, ds = dh + at_h, ds + at_s
+    return dh, ds
+
+
+def bulge_terms(
+    oligo: str, layout: str, bulge: Bulge, tables: Mapping[str, Table]
+) -> tuple[float, float]:
+    """ΔH and ΔS a DNA/DNA bulge adds to the duplex without it, in which
+    Biopython stacks the two closing pairs on each other."""
+    closing = (
+        oligo[bulge.left],
+        oligo[bulge.right],
+        layout[bulge.left + 1],
+        layout[bulge.right + 1],
+    )
+    h, s = bulge_value(closing, bulge.strand, bulge.bases, tables["nn_table"])
+    stack_h, stack_s = table_step(tables, f"{closing[0]}{closing[1]}/{closing[2]}{closing[3]}")
+    return h - stack_h, s - stack_s
 
 
 _NEIGHBOURS = re.compile(r"neighbors '([^']*)'")
@@ -706,7 +917,9 @@ def _hybrid_hint(params: Params) -> str:
 def _check_hybrid_site(target: str, pairs: Sequence[PairKind], params: Params) -> None:
     """Reject binding-site features the RNA/DNA parameters do not cover."""
     ends = [c for c in (0, len(target) - 1) if target[c] != GAP]
-    unpaired = [i + 1 for i, kind in enumerate(pairs) if kind is PairKind.UNPAIRED]
+    unpaired = [
+        i + 1 for i, kind in enumerate(pairs) if kind in (PairKind.UNPAIRED, PairKind.BULGE)
+    ]
     mismatched = [i for i, kind in enumerate(pairs) if kind is PairKind.MISMATCH]
     if params is not RnaDnaParams.XIANG_2022:
         if ends or unpaired or mismatched:
@@ -743,15 +956,18 @@ def duplex_thermo(
     """
     params = params or default_params(hybrid)
     _check_params(hybrid, params)
-    target = parse_target(target, oligo, hybrid)
-    pairs = classify_pairs(oligo, target, hybrid)
+    site = parse_target(target, oligo, hybrid)
+    target = split_site(site)[0]
+    pairs = classify_pairs(oligo, site, hybrid)
     if hybrid.is_hybrid:
         _check_hybrid_site(target, pairs, params)
-    sym = target == GAP + complement_strand(oligo, hybrid) + GAP and is_self_complementary(
+    bulges = find_bulges(oligo, site, pairs, hybrid)
+    sym = site == GAP + complement_strand(oligo, hybrid) + GAP and is_self_complementary(
         oligo, hybrid
     )
     loops = internal_loops(oligo, target, pairs, hybrid)
-    args = _biopython_args(oligo, target, hybrid, params, loops)
+    bulged = {i for b in bulges if b.strand == "oligo" for i in range(b.left + 1, b.right)}
+    args = _biopython_args(oligo, target, hybrid, params, loops, bulged)
 
     # 1/Tm = (ΔS + R ln k) / ΔH: two concentrations give ΔH and ΔS at the reference salt.
     (k1, k2) = _PROBE_MOLAR
@@ -764,6 +980,9 @@ def duplex_thermo(
             if value:  # measured step inside the loop: Biopython counted it
                 dh, ds = dh - value[0], ds - value[1]
         ds -= 1000 * internal_loop_dg37(2 * (last - first + 1)) / _T37
+    for bulge in bulges:
+        h, s = bulge_terms(oligo, target, bulge, args.tables)
+        dh, ds = dh + h, ds + s
 
     rna_strand = args.paired
     if params is RnaDnaParams.BANERJEE_2020:
@@ -889,9 +1108,10 @@ def analyse_duplex(
     if n and not target and opposite not in allowed:
         raise ValueError(f"RNA inosine parameters only exist for I·C pairs, not I·{_rna(opposite)}")
     site = parse_target(target, oligo, hybrid, opposite)
+    layout, insertions = split_site(site)
     pairs = classify_pairs(oligo, site, hybrid)
     rna = hybrid.target_is_rna
-    facing = [site[i + 1] for i, b in enumerate(oligo) if b == INOSINE and site[i + 1] != GAP]
+    facing = [layout[i + 1] for i, b in enumerate(oligo) if b == INOSINE and layout[i + 1] != GAP]
     complement = GAP + complement_strand(
         oligo, hybrid, [f if f.replace("U", "T") in allowed else "C" for f in facing]
     )
@@ -908,11 +1128,14 @@ def analyse_duplex(
     if facing:
         m = len(facing)
         partners = tuple(
-            InosinePartner(b, calc(_with_partners(site, oligo, [b] * m, rna))) for b in allowed
+            InosinePartner(
+                b, calc(join_site(_with_partners(layout, oligo, [b] * m, rna), insertions))
+            )
+            for b in allowed
         )
         if 1 < m <= MAX_INOSINE_COMBINATIONS and len(allowed) > 1:
             tms = [
-                calc(_with_partners(site, oligo, c, rna)).tm
+                calc(join_site(_with_partners(layout, oligo, c, rna), insertions)).tm
                 for c in itertools.product(allowed, repeat=m)
             ]
             combinations = len(tms)
@@ -930,12 +1153,20 @@ def analyse_duplex(
         notes.append(XIANG_NOTE)
     if PairKind.MISMATCH in pairs:
         notes.append("Mismatch parameters are single-pair corrections: Tm is less accurate")
-    loops = internal_loops(oligo, site, pairs, hybrid)
+    loops = internal_loops(oligo, layout, pairs, hybrid)
     if loops:
         where = ", ".join(f"{i + 1}–{j + 1}" for i, j in loops)  # noqa: RUF001
         notes.append(
             f"Positions {where}: adjacent mismatches as an internal loop "
             "(SantaLucia & Hicks 2004), an untested model: Tm is a rough estimate"
+        )
+    bulges = find_bulges(oligo, site, pairs, hybrid)
+    if any(len(b.bases) == 1 for b in bulges):
+        notes.append("Single-base bulges (Tanaka et al. 2004): Tm is less accurate")
+    if any(len(b.bases) > 1 for b in bulges):
+        notes.append(
+            "Bulges of 2+ bases (SantaLucia & Hicks 2004), an untested model: "
+            "Tm is a rough estimate"
         )
     span = curve_span(thermo.tm, *([perfect.tm] if perfect else []))
     perfect_curve: tuple[CurvePoint, ...] = ()
@@ -944,10 +1175,13 @@ def analyse_duplex(
         perfect_curve = melting_curve(perfect, perfect_self, conditions, dmso_percent, span=span)
     return DuplexAnalysis(
         oligo=oligo,
-        target=site,
+        target=layout,
+        insertions=tuple(Insertion(k, v) for k, v in sorted(insertions.items())),
+        site=site,
         complement=complement,
         pairs=pairs,
         mismatches=pairs.count(PairKind.MISMATCH),
+        bulges=bulges,
         hybrid=hybrid,
         params=params,
         length=len(oligo),

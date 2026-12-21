@@ -7,6 +7,15 @@ All notable changes to POET are listed here. Versions follow
 
 ### Added
 
+- **Duplex Tm**: bulges in either strand of a DNA/DNA duplex: Tanaka et al.
+  (2004) single-base bulges and SantaLucia & Hicks (2004) longer ones, with a
+  warning. The binding site takes extra target bases (lower case in the API)
+  and unpaired oligo bases inside the duplex.
+- **Duplex Tm**: an editable binding strand (5'→3') in the form. It starts as
+  the oligo's reverse complement and follows the oligo; when edited, or
+  pasted as a longer target, the oligo is aligned to it (the most stable
+  duplex with mismatches, loops, bulges and dangling ends) before the Tm is
+  calculated. The API takes it as `binding_strand`.
 - **Oligo search** tab: search a reference database (optionally only headers
   containing a text) for an oligo on both strands or only one, exact or
   within up to 4 edits. Matching sequences are listed best first; the chosen

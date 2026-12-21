@@ -261,6 +261,14 @@
       <fieldset class="card">
         <legend>Oligo and target</legend>
         <label class="field"><span>Oligo (5′→3′)</span><input type="text" data-path="sequence" class="mono" spellcheck="false" autocomplete="off" placeholder="e.g. ATGCGTACGITAGCATGC"></label>
+        <details class="advanced dx-strand-box">
+          <summary>Binding strand <span class="dx-strand-state" data-role="strand-state">reverse complement</span></summary>
+          <textarea data-path="binding_strand" class="mono" rows="2" spellcheck="false" autocomplete="off" aria-label="Binding strand (5′→3′)" placeholder="The oligo's reverse complement"></textarea>
+          <div class="dx-strand-bar">
+            <span class="help">5′→3′. Edit it or paste a longer target to align the oligo to it.</span>
+            <button type="button" class="btn ghost small" data-action="strand-revcomp" title="Set the binding strand back to the oligo's reverse complement">Reset</button>
+          </div>
+        </details>
         <input type="hidden" data-path="hybrid">
         <div class="strand-picker" aria-label="Strand chemistry">
           {% for role, ends, name in (("oligo", ("5′", "3′"), "Oligo"), ("target", ("3′", "5′"), "Target")) %}
