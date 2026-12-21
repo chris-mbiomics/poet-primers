@@ -7,6 +7,12 @@ All notable changes to POET are listed here. Versions follow
 
 ### Added
 
+- **Duplex Tm**: adjacent DNA/DNA mismatches between two Watson-Crick pairs
+  are no longer rejected but treated as an internal loop (SantaLucia & Hicks
+  2004 loop initiation plus the closing pairs' single-mismatch terms, as in
+  MELTING 5), with a warning that the model is untested against measured
+  melting temperatures. G·T/G·T tandems keep their measured parameters; runs
+  of three or more G·T pairs are now loops too.
 - RNA/DNA parameters of Xiang et al. (2022, bioRxiv preprint, not
   peer-reviewed) in the Duplex Tm tab and OligoN-Design: Watson-Crick pairs
   and all twelve single internal mismatches in RNA/DNA hybrids, 1 M NaCl.

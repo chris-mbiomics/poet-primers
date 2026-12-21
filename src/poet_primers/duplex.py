@@ -13,6 +13,8 @@ the oligo's ends unpaired, or continue one base past either oligo end
   (1997-98), Peyret et al. (1999) and Watkins & SantaLucia (2005)
   (``DNA_IMM1``); terminal mismatches from SantaLucia & Peyret (2001)
   (``DNA_TMM1``); dangling ends from Bommarito et al. (2000) (``DNA_DE1``).
+  Runs of adjacent internal mismatches without measured parameters are
+  internal loops (see ``internal_loops``).
 * RNA/RNA: Chen et al. (2012) (``RNA_NN3``, the default; includes G·U
   wobble pairs), Xia et al. (1998) or Freier et al. (1986); dangling ends
   from Turner & Mathews (2010) (``RNA_DE1``). I·C pairs come from Wright et
@@ -284,6 +286,29 @@ RNA_INOSINE_NN = _pairs("""
 RNA_INOSINE_TERMINAL = (2.0, 6.5)
 _RNA_INOSINE_TABLE: Table = {k.replace("U", "T"): v for k, v in RNA_INOSINE_NN.items()}
 
+# SantaLucia & Hicks (2004) Annu. Rev. Biophys. Biomol. Struct. 33:415, DNA
+# internal-loop initiation ΔG°37 (kcal/mol, ΔH = 0) by loop size (unpaired
+# bases on both strands); the same values as MELTING 5's Santalucia2004longmm.xml.
+INTERNAL_LOOP_DG37: Mapping[int, float] = {
+    3: 3.2, 4: 3.6, 5: 4.0, 6: 4.4, 7: 4.6, 8: 4.8, 9: 4.9, 10: 4.9,
+    12: 5.2, 14: 5.4, 16: 5.6, 18: 5.8, 20: 5.9, 25: 6.3, 30: 6.6,
+}  # fmt: skip
+
+#: Temperature (K) at which the loop initiation ΔG is all entropy.
+_T37 = KELVIN + 37
+
+
+def internal_loop_dg37(size: int) -> float:
+    """Initiation ΔG°37 (kcal/mol) of a DNA internal loop of ``size`` unpaired bases.
+
+    Sizes between or past the tabulated ones are extrapolated from the next
+    smaller one with the Jacobson-Stockmayer term, 2.44 RT ln(n / m).
+    """
+    if size in INTERNAL_LOOP_DG37:
+        return INTERNAL_LOOP_DG37[size]
+    base = max(k for k in INTERNAL_LOOP_DG37 if k < size)
+    return INTERNAL_LOOP_DG37[base] + 2.44 * GAS_CONSTANT * _T37 / 1000 * math.log(size / base)
+
 
 class BindingSiteError(ValueError):
     """The binding site has pairs the parameters do not cover.
@@ -468,6 +493,61 @@ def classify_pairs(oligo: str, target: str, hybrid: Hybrid) -> tuple[PairKind, .
     return tuple(out)
 
 
+def _mismatch_step(oligo: str, target: str, i: int) -> tuple[str, tuple[float, float] | None]:
+    """Biopython key of the step from oligo base ``i`` to ``i + 1`` (DNA/DNA)
+    and its ``DNA_IMM1`` value, looked up as ``Tm_NN`` does."""
+    key = f"{oligo[i : i + 2]}/{target[i + 1 : i + 3]}"
+    table = MeltingTemp.DNA_IMM1
+    return key, table.get(key, table.get(key[::-1]))
+
+
+def internal_loops(
+    oligo: str, target: str, pairs: Sequence[PairKind], hybrid: Hybrid
+) -> tuple[tuple[int, int], ...]:
+    """Runs of adjacent DNA/DNA mismatches treated as internal loops.
+
+    Each run is ``(first, last)`` oligo index. A run is a loop when it lies
+    between two Watson-Crick pairs and is not a tandem whose middle step has
+    measured parameters (G·T/G·T in ``DNA_IMM1``). Following SantaLucia &
+    Hicks (2004) as MELTING 5 implements it ("san04"), its ΔG is the loop
+    initiation plus the single-mismatch steps of the two closing pairs; the
+    steps between the mismatches are left out.
+
+    Raises:
+        BindingSiteError: on adjacent mismatches at an end of the duplex, or
+            next to an inosine, that lack parameters.
+    """
+    if hybrid is not Hybrid.DNA_DNA:
+        return ()
+    loops = []
+    i = 0
+    while i < len(pairs):
+        if pairs[i] is not PairKind.MISMATCH:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(pairs) and pairs[j + 1] is PairKind.MISMATCH:
+            j += 1
+        if j > i:
+            measured = all(_mismatch_step(oligo, target, k)[1] for k in range(i, j))
+            closed = (
+                i > 0
+                and j + 1 < len(pairs)
+                and pairs[i - 1] is PairKind.MATCH
+                and pairs[j + 1] is PairKind.MATCH
+            )
+            if closed and not (measured and j == i + 1):
+                loops.append((i, j))
+            elif not closed and not measured:
+                raise BindingSiteError(
+                    "Adjacent mismatches are modelled as an internal loop only between two "
+                    "Watson-Crick pairs; mark mismatches at the duplex ends as unpaired (-)",
+                    range(i + 1, j + 2),
+                )
+        i = j + 1
+    return tuple(loops)
+
+
 def is_self_complementary(oligo: str, hybrid: Hybrid) -> bool:
     if hybrid.is_hybrid or INOSINE in oligo:
         return False
@@ -516,7 +596,13 @@ class _Biopython:
         return ()
 
 
-def _biopython_args(oligo: str, target: str, hybrid: Hybrid, params: Params) -> _Biopython:
+def _biopython_args(
+    oligo: str,
+    target: str,
+    hybrid: Hybrid,
+    params: Params,
+    loops: Sequence[tuple[int, int]] = (),
+) -> _Biopython:
     top = "." + oligo.replace("U", "T") + "."
     bottom = target.replace("U", "T").replace(GAP, ".")
     kept = [
@@ -532,10 +618,13 @@ def _biopython_args(oligo: str, target: str, hybrid: Hybrid, params: Params) -> 
     tables: dict[str, Table]
     if hybrid is Hybrid.DNA_DNA:
         assert isinstance(params, DnaParams)
+        # Steps inside internal loops count zero (measured ones are subtracted later).
+        steps = (_mismatch_step(oligo, target, k) for i, j in loops for k in range(i, j))
+        unmeasured = {key: (0.0, 0.0) for key, value in steps if value is None}
         tables = {
             "nn_table": _DNA_TABLES[params],
             "tmm_table": MeltingTemp.DNA_TMM1,
-            "imm_table": MeltingTemp.DNA_IMM1,
+            "imm_table": {**MeltingTemp.DNA_IMM1, **unmeasured},
             "de_table": MeltingTemp.DNA_DE1,
         }
     elif hybrid is Hybrid.RNA_RNA:
@@ -596,8 +685,9 @@ def _missing_parameters(key: str, hybrid: Hybrid, params: Params) -> str:
     top, bottom = (_chemistry(x, rna).replace(".", "·") for x in key.split("/"))
     pair = f"5′-{top}-3′ / 3′-{bottom}-5′"  # noqa: RUF001
     hint = {
-        Hybrid.DNA_DNA: "DNA mismatch parameters cover single internal and terminal "
-        "mismatches and one dangling base per end, not adjacent mismatches",
+        Hybrid.DNA_DNA: "DNA mismatch parameters cover internal mismatches (adjacent ones "
+        "between Watson-Crick pairs as an internal loop), single terminal mismatches and "
+        "one dangling base per end",
         Hybrid.RNA_RNA: "RNA/RNA parameters cover Watson-Crick pairs, I·C pairs, dangling "
         "ends and, with Chen 2012, G·U wobble pairs",
     }.get(hybrid, _hybrid_hint(params))
@@ -660,13 +750,20 @@ def duplex_thermo(
     sym = target == GAP + complement_strand(oligo, hybrid) + GAP and is_self_complementary(
         oligo, hybrid
     )
-    args = _biopython_args(oligo, target, hybrid, params)
+    loops = internal_loops(oligo, target, pairs, hybrid)
+    args = _biopython_args(oligo, target, hybrid, params, loops)
 
     # 1/Tm = (ΔS + R ln k) / ΔH: two concentrations give ΔH and ΔS at the reference salt.
     (k1, k2) = _PROBE_MOLAR
     t1, t2 = (_tm_nn(args, hybrid, params, k, sym) + KELVIN for k in (k1, k2))
     dh = GAS_CONSTANT * math.log(k1 / k2) / (1000 * (1 / t1 - 1 / t2))
     ds = 1000 * dh / t1 - GAS_CONSTANT * math.log(k1)
+    for first, last in loops:  # SantaLucia & Hicks (2004) internal loops
+        for k in range(first, last):
+            value = _mismatch_step(oligo, target, k)[1]
+            if value:  # measured step inside the loop: Biopython counted it
+                dh, ds = dh - value[0], ds - value[1]
+        ds -= 1000 * internal_loop_dg37(2 * (last - first + 1)) / _T37
 
     rna_strand = args.paired
     if params is RnaDnaParams.BANERJEE_2020:
@@ -832,9 +929,13 @@ def analyse_duplex(
     if params is RnaDnaParams.XIANG_2022:
         notes.append(XIANG_NOTE)
     if PairKind.MISMATCH in pairs:
+        notes.append("Mismatch parameters are single-pair corrections: Tm is less accurate")
+    loops = internal_loops(oligo, site, pairs, hybrid)
+    if loops:
+        where = ", ".join(f"{i + 1}–{j + 1}" for i, j in loops)  # noqa: RUF001
         notes.append(
-            "Mismatch parameters are single-pair corrections; predictions for "
-            "mismatched duplexes are less accurate than for perfect ones"
+            f"Positions {where}: adjacent mismatches as an internal loop "
+            "(SantaLucia & Hicks 2004), an untested model: Tm is a rough estimate"
         )
     span = curve_span(thermo.tm, *([perfect.tm] if perfect else []))
     perfect_curve: tuple[CurvePoint, ...] = ()

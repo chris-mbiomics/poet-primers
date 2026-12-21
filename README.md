@@ -201,7 +201,7 @@ dangling positions past the oligo's 5' and 3' ends, `-` for no base.
 | Duplex | Parameters (Biopython table) |
 | --- | --- |
 | DNA/DNA | SantaLucia (1998) unified (`DNA_NN3`, the default and the same as the rest of POET), SantaLucia & Hicks (2004), Sugimoto et al. (1996) or Breslauer et al. (1986) |
-| DNA/DNA mismatches | Allawi & SantaLucia (1997-98) and Peyret et al. (1999) internal mismatches (`DNA_IMM1`), SantaLucia & Peyret (2001) terminal mismatches (`DNA_TMM1`), Bommarito et al. (2000) dangling ends (`DNA_DE1`) |
+| DNA/DNA mismatches | Allawi & SantaLucia (1997-98) and Peyret et al. (1999) internal mismatches (`DNA_IMM1`), SantaLucia & Peyret (2001) terminal mismatches (`DNA_TMM1`), Bommarito et al. (2000) dangling ends (`DNA_DE1`); other adjacent mismatches as SantaLucia & Hicks (2004) internal loops |
 | RNA/RNA | Chen et al. (2012) (`RNA_NN3`, the default, the only one with G·U wobble pairs), Xia et al. (1998) or Freier et al. (1986); Turner & Mathews (2010) dangling ends (`RNA_DE1`) |
 | DNA/RNA, RNA/DNA | Sugimoto et al. (1995) (`R_DNA_NN1`), 1 M NaCl; Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; or Xiang et al. (2022), 1 M NaCl, with single internal mismatches (a preprint, not peer-reviewed); all looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
 | Inosine in DNA/DNA | Watkins & SantaLucia (2005) (in `DNA_IMM1`): I·C, I·A, I·T and I·G, internal positions only |
@@ -216,10 +216,23 @@ Wright et al.'s I·C pairs (with their terminal I·C term). Biopython applies th
 to the oligo's end bases even when they are mismatched or unpaired.
 
 Mismatch parameters cover single internal or terminal mismatches and one
-dangling base per end; adjacent mismatches have no parameters and are
-reported as such. RNA/RNA takes G·U wobbles (with Chen 2012), I·C pairs and
-dangling ends but no other mismatches; RNA/DNA hybrids take Watson-Crick
-pairs only, except with Xiang et al. (below).
+dangling base per end. Measured parameters for adjacent DNA mismatches only
+exist for G·T/G·T tandems (Allawi & SantaLucia 1997, in `DNA_IMM1`), which are
+used as nearest neighbours. Any other run of adjacent mismatches between two
+Watson-Crick pairs is treated as a symmetric internal loop, following
+SantaLucia & Hicks (2004) as MELTING 5 implements it ("san04"): the
+single-mismatch steps of the two closing pairs (`DNA_IMM1`) plus the loop
+initiation ΔG°37 for the loop's size in bases on both strands (3.6 kcal/mol
+for a tandem, all entropy; sizes not in the table are extrapolated from the
+next smaller one with 2.44 RT ln(n/m)). The steps between the mismatches are
+left out, so a run of three or more G·T pairs is also a loop. The model has
+not been tested against measured melting temperatures, and the tab says so
+whenever it is used. Adjacent mismatches at a duplex end (or next to an
+inosine) are rejected; mark them unpaired instead.
+
+RNA/RNA takes G·U wobbles (with Chen 2012), I·C pairs and dangling ends but
+no other mismatches; RNA/DNA hybrids take Watson-Crick pairs only, except
+with Xiang et al. (below).
 
 Pick the RNA/DNA set under *RNA/DNA parameters*. Banerjee et al. measured
 their table near physiological salt, where it predicts their hybrids to
