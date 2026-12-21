@@ -919,6 +919,9 @@
       <text transform="translate(11 ${top + ph / 2}) rotate(-90)" text-anchor="middle">fraction in duplex</text></svg>`;
   }
 
+  // Opens an oligo and its binding site in the Duplex Tm tab (set by initDuplex).
+  let openInDuplex = () => {};
+
   function initDuplex() {
     const panel = $("#tab-duplex");
     const form = $("form", panel);
@@ -1481,6 +1484,22 @@
       event.preventDefault();
       run(event.submitter);
     });
+    // From another tab: a DNA oligo and its DNA binding site (3′→5′, as `target` in the
+    // API: oligo length + 2, "-" for no base, extra target bases in lower case). The
+    // binding strand follows the site, so the site is used as given, not realigned.
+    openInDuplex = (oligo, target) => {
+      field(panel, "sequence").value = oligo;
+      hybridInput.value = "dna/dna";
+      syncHybrid();
+      history = [];
+      site = { oligo, target, strand: null };
+      synced = null;
+      save();
+      saveSite();
+      $('.tabs [data-tab="duplex"]').click();
+      window.scrollTo({ top: 0 });
+      run(null, { siteEdit: true });
+    };
     // Parameter sets are quick to recalculate.
     ["dna_params", "rna_params", "rna_dna_params"].forEach((path) =>
       field(panel, path).addEventListener("change", () => {
@@ -3614,6 +3633,51 @@
     });
     table.tabIndex = 0;
 
+    // Site cards scroll to their arrow; the Duplex Tm buttons and the arrows open the site there.
+    box.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element) || selectingText()) return;
+      const duplex = event.target.closest("[data-duplex], .sv-feature");
+      if (duplex) {
+        const s = record.sites[Number(duplex.dataset.duplex ?? duplex.dataset.site)];
+        const input = duplexInput(s);
+        if (input.error) toast(input.error);
+        else openInDuplex(input.oligo, input.target);
+        return;
+      }
+      const card = event.target.closest(".site-card");
+      if (!card) return;
+      const arrow = $(`.sv-feature[data-site="${card.dataset.site}"]`, box);
+      arrow?.scrollIntoView({ block: "center", behavior: "smooth" });
+      arrow?.classList.add("flash");
+      setTimeout(() => arrow?.classList.remove("flash"), 1200);
+    });
+
+    // The Duplex Tm input for a site: the oligo, and the strand it binds written 3′→5′
+    // under it with the neighbouring bases as dangling ends. An oligo base the record
+    // lacks is unpaired ("-", a bulge in the oligo); a record base the oligo lacks is an
+    // extra target base (lower case, a bulge in the target).
+    function duplexInput(s) {
+      const seq = record.sequence;
+      const base = (b) => (/^[ACGT]$/.test(b) ? b : "-");
+      // Columns in oligo order (5′→3′), each with the target base it faces.
+      const cols = s.strand === "+" ? siteColumns(s) : siteColumns(s).reverse();
+      const facing = (b) => (s.strand === "+" ? complementOf(b) : b);
+      const odd = [...new Set(cols.filter((c) => !c.ins && !/^[ACGT]$/.test(c.db)).map((c) => c.db))];
+      if (odd.length) return { error: `Duplex Tm cannot model this site: the sequence has ${odd.join(", ")} in it` };
+      const core = cols.map((c) => (c.ins ? "-" : c.ol === "-" ? facing(c.db).toLowerCase() : facing(c.db))).join("");
+      let d5, d3;
+      if (s.strand === "+") {
+        // The oligo reads as the database sequence and binds the complementary strand.
+        d5 = s.start > 0 ? complementOf(base(seq[s.start - 1])) : "-";
+        d3 = s.end < seq.length ? complementOf(base(seq[s.end])) : "-";
+      } else {
+        // The oligo reads as the reverse complement and binds the database sequence.
+        d5 = s.end < seq.length ? base(seq[s.end]) : "-";
+        d3 = s.start > 0 ? base(seq[s.start - 1]) : "-";
+      }
+      return { oligo: record.oligo, target: d5 + core + d3 };
+    }
+
     async function show(hit) {
       search.selected = search.data.hits.indexOf(hit);
       for (const tr of $$("tbody tr", table)) tr.setAttribute("aria-selected", String(Number(tr.dataset.row) === search.selected));
@@ -3651,14 +3715,6 @@
           <span><i class="sw minus"></i>oligo matching its reverse complement (drawn 3′←5′)</span>
         </div>
         <div class="seqview" data-role="seqview"></div>`;
-      $$("[data-site]", box).forEach((el) =>
-        el.addEventListener("click", () => {
-          const target = $(`.sv-feature[data-site="${el.dataset.site}"]`, box);
-          target?.scrollIntoView({ block: "center", behavior: "smooth" });
-          target?.classList.add("flash");
-          setTimeout(() => target?.classList.remove("flash"), 1200);
-        }),
-      );
       renderSeqView();
     }
 
@@ -3699,9 +3755,10 @@
       }
       const edits = s.edits === 0 ? "exact" : `${s.edits} edit${s.edits === 1 ? "" : "s"}`;
       const target = s.strand === "+" ? "complementary strand" : "database sequence";
-      return `<button type="button" class="site-card ${s.strand === "+" ? "plus" : "minus"}" data-site="${i}" title="Show in the sequence">
-        <span class="site-head"><b>Site ${i + 1}</b> · ${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${edits}</span>
-        <pre><span class="muted">5′ </span>${top}<span class="muted"> 3′  oligo</span>\n   ${mid}\n<span class="muted">3′ </span>${bottom}<span class="muted"> 5′  ${target}</span></pre></button>`;
+      return `<div class="site-card ${s.strand === "+" ? "plus" : "minus"}" data-site="${i}" title="Show in the sequence">
+        <span class="site-head"><span><b>Site ${i + 1}</b> · ${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${edits}</span>
+          <button type="button" class="btn ghost small" data-duplex="${i}" title="Open this oligo and its binding site in the Duplex Tm tab">Duplex Tm →</button></span>
+        <pre><span class="muted">5′ </span>${top}<span class="muted"> 3′  oligo</span>\n   ${mid}\n<span class="muted">3′ </span>${bottom}<span class="muted"> 5′  ${target}</span></pre></div>`;
     }
 
     // Characters per line: as many whole tens as fit beside the position gutter.
@@ -3818,7 +3875,7 @@
             }
           }
           const edits = s.edits === 0 ? "exact" : `${s.edits} edit${s.edits === 1 ? "" : "s"}`;
-          placed.push([s.strand, lane, `<span class="sv-feature ${plus ? "plus" : "minus"}${cut}" data-site="${i}" style="left:${a}ch;width:${b - a}ch;top:LANE_TOPpx" title="Site ${i + 1}: ${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()}, matches ${siteMatch(s)}, ${edits}">${letters}${carets}</span>`]);
+          placed.push([s.strand, lane, `<span class="sv-feature ${plus ? "plus" : "minus"}${cut}" data-site="${i}" style="left:${a}ch;width:${b - a}ch;top:LANE_TOPpx" title="Site ${i + 1}: ${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()}, matches ${siteMatch(s)}, ${edits}. Click to open it in Duplex Tm">${letters}${carets}</span>`]);
         });
         const features = (strand) => {
           const count = lanes[strand].length;

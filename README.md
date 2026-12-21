@@ -485,6 +485,13 @@ have) binds in a reference database (see *Reference databases* above).
    marked. Arrows of + sites are drawn above the sequence, − sites below.
    Each site also gets a card with its alignment; clicking a card scrolls
    to its arrow. Sequences over 20 kb show only the lines near the sites.
+5. **Duplex Tm →** on a site card, or a click on its arrow, opens the oligo
+   and that binding site (with the neighbouring bases as dangling ends) in
+   the *Duplex Tm* tab, which gives the Tm of the duplex with its
+   mismatches. An insertion or deletion becomes a bulge there: an oligo
+   base the database sequence lacks is left unpaired, and a database base
+   the oligo lacks is an extra target base. The site is used as the search
+   aligned it, not aligned again.
 
 Matching uses the same edit distance as OligoN-Design's near matches.
 

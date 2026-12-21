@@ -21,7 +21,9 @@ All notable changes to POET are listed here. Versions follow
   within up to 4 edits. Matching sequences are listed best first; the chosen
   one is shown as a wrapped double-strand map with a ruler, site arrows
   carrying the oligo's bases, mismatches boxed and insertions marked, plus
-  an alignment card for each site.
+  an alignment card for each site. *Duplex Tm →* on a site (or a click on
+  its arrow) opens the oligo and that binding site in the Duplex Tm tab,
+  insertions and deletions as bulges.
 - OligoN-Design details list the matched sequences (*Matches*) by species
   and sequence ID (strain): target sequences bound and not bound, and
   excluded sequences matched exactly, with 1 edit, 2 edits and so on.

@@ -698,7 +698,9 @@ details.subgroup > .grid { margin-top: 8px; }
 }
 .site-card.minus { border-left-color: var(--inner); }
 .site-card:hover { background: var(--surface-2); }
-.site-card .site-head { font-size: 12px; color: var(--muted); }
+.site-card { cursor: pointer; }
+.site-card .site-head { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.site-card .site-head .btn { padding: 1px 8px; }
 .site-card pre { margin: 4px 0 0; white-space: pre; overflow-x: auto; }
 .site-card pre b { color: var(--danger); }
 
@@ -744,7 +746,7 @@ details.subgroup > .grid { margin-top: 8px; }
 .sv-features.above { margin: 2px 0 2px var(--gutter); }
 /* Site arrows carry the oligo's bases, one per sequence column. */
 .sv-feature {
-  position: absolute; height: 18px; line-height: 18px; cursor: default; white-space: pre;
+  position: absolute; height: 18px; line-height: 18px; cursor: pointer; white-space: pre;
   background: var(--accent); color: #fff; font-weight: 600;
 }
 .sv-feature.minus { background: var(--inner); }
