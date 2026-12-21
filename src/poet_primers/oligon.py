@@ -60,7 +60,8 @@ from .thermo import DEFAULT_CONDITIONS, Conditions
 
 Value: TypeAlias = "float | int | str | None"
 
-#: Largest number of mismatches findOligo searches without ``--force``.
+#: Largest number of substitutions (findOligo) or edits (testOligo) searched
+#: (findOligo's limit without ``--force``).
 MAX_MISMATCHES = 4
 
 #: Upper limit on candidates for the (slow) per-candidate tests.
@@ -1282,3 +1283,59 @@ def to_fasta(candidates: Iterable[Candidate], *, probes: bool = False) -> str:
             f">{c.identifier}_revCom\n{reverse_complement(c.sequence)}\n" for c in candidates
         )
     return "".join(f">{c.identifier}\n{c.sequence}\n" for c in candidates)
+
+
+@dataclass(frozen=True)
+class EditHits:
+    """Sequences whose best match to an oligo has exactly ``edits`` edits."""
+
+    edits: int
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class OligoHits:
+    """Which sequences one oligo (target sense) matches.
+
+    ``target_hits``: target sequences containing it exactly (bound);
+    ``target_missed``: the other target sequences.
+    ``excluding_hits``: excluding sequences by edit distance of the best
+    match, 0 (exact) up to ``max_edits``; sequences beyond are left out.
+    Names are whole FASTA headers.
+    """
+
+    target: int
+    target_hits: tuple[str, ...]
+    target_missed: tuple[str, ...]
+    excluding: int
+    max_edits: int
+    excluding_hits: tuple[EditHits, ...]
+
+
+def oligo_hits(
+    oligo: str, target: Sequence[Record], excluding: Sequence[Record], max_edits: int = 2
+) -> OligoHits:
+    """List the target sequences an oligo binds and its excluding matches by edits.
+
+    Edits are substitutions, insertions or deletions, as testOligo counts
+    them (``agrep -k``). Raises ValueError for an empty oligo or
+    ``max_edits`` outside 0..MAX_MISMATCHES.
+    """
+    seq = "".join(oligo.split()).upper().replace("U", "T")
+    if not seq:
+        raise ValueError("The oligo has no sequence")
+    if not 0 <= max_edits <= MAX_MISMATCHES:
+        raise ValueError(f"Edits must be between 0 and {MAX_MISMATCHES}")
+    distances = approximate_distances(seq, [r.seq for r in excluding], max_edits)
+    groups = tuple(
+        EditHits(d, tuple(r.name for r, e in zip(excluding, distances, strict=True) if e == d))
+        for d in range(max_edits + 1)
+    )
+    return OligoHits(
+        target=len(target),
+        target_hits=tuple(r.name for r in target if seq in r.seq),
+        target_missed=tuple(r.name for r in target if seq not in r.seq),
+        excluding=len(excluding),
+        max_edits=max_edits,
+        excluding_hits=groups,
+    )

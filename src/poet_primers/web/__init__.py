@@ -9,7 +9,10 @@ from flask import Flask, render_template
 
 from .. import __version__
 from ..refdb import Registry
-from . import oligon_api  # noqa: F401 (registers the OligoN-Design routes)
+from . import (
+    oligon_api,  # noqa: F401 (registers the OligoN-Design routes)
+    search_api,  # noqa: F401 (registers the Oligo search routes)
+)
 from .api import api
 
 #: Upper limit on submitted sequence length (bases).

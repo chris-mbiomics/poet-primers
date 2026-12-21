@@ -615,3 +615,54 @@ def test_oligon_map(client: FlaskClient) -> None:
 def test_oligon_errors(oligon_client: FlaskClient, body: Any, message: str) -> None:
     status, data = post(oligon_client, "/oligon", body)
     assert status == 400 and message in data["error"], data
+
+
+def test_oligon_hits(oligon_client: FlaskClient) -> None:
+    body = {
+        "source": {
+            "target": ">t1 A;sp1\nAAACCCGGGTTT\n>t2 A;sp2\nTTTTTTTT\n",
+            "excluding": ">e1 X;sp3\nAAACCAGGGTTT\n>e2\nGGGG\n",
+        },
+        "oligo": "CCCGGG",
+        "max_edits": 1,
+    }
+    status, data = post(oligon_client, "/oligon/hits", body)
+    assert status == 200, data
+    assert data["target_hits"] == ["t1 A;sp1"] and data["target_missed"] == ["t2 A;sp2"]
+    assert data["excluding_hits"] == [
+        {"edits": 0, "names": []},
+        {"edits": 1, "names": ["e1 X;sp3"]},
+    ]
+    status, data = post(oligon_client, "/oligon/hits", dict(body, oligo=""))
+    assert status == 400 and "no sequence" in data["error"]
+
+
+def test_oligo_search(oligon_client: FlaskClient) -> None:
+    db = oligon_client.application.config["REFERENCE_DBS"].load("Test DB")
+    oligo = db.records[0].seq[100:120]
+    status, data = post(oligon_client, "/search", {"database": "Test DB", "oligo": oligo})
+    assert status == 200, data
+    assert data["total"] >= 1 and data["hits"][0]["position"] == 101
+    status, data = post(
+        oligon_client,
+        "/search",
+        {"database": "Test DB", "oligo": oligo, "patterns": ["Genus_b"], "max_edits": 2},
+    )
+    assert status == 200 and all(
+        db.records[h["index"]].name.endswith("Genus_b") for h in data["hits"]
+    )
+    hit = data["hits"][0] if data["hits"] else {"index": 0, "name": db.records[0].name}
+    body = {"database": "Test DB", "oligo": oligo, "max_edits": 2, **hit}
+    body = {k: body[k] for k in ("database", "oligo", "max_edits", "index", "name")}
+    status, data = post(oligon_client, "/search/record", body)
+    assert status == 200 and data["sequence"] == db.records[body["index"]].seq and data["sites"]
+    status, data = post(oligon_client, "/search/record", dict(body, name="other"))
+    assert status == 400 and "search again" in data["error"]
+    status, data = post(oligon_client, "/search", {"database": "Test DB", "oligo": "ACG"})
+    assert status == 400 and "at least" in data["error"]
+    status, data = post(
+        oligon_client, "/search", {"database": "Test DB", "oligo": oligo, "strands": "-"}
+    )
+    assert status == 200 and all(h["strands"] == "-" for h in data["hits"])
+    status, data = post(oligon_client, "/search/record", dict(body, strands="sideways"))
+    assert status == 400 and "Strands" in data["error"]

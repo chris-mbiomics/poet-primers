@@ -2196,10 +2196,12 @@
     ["F35t", "F35t", "fixed1", "Formamide (%) for hybridisation at 35 °C, from OligoN-Design's Tm"],
     ["Target", "hitsT_prop", "pct", "Fraction of target sequences containing the oligo (occurrences)"],
     ["Excl.", "hitsE", "num", "Exact occurrences in the excluding set"],
-    ["1 sub.", "mismatch1", "num", "Excluding occurrences with 1 substitution"],
-    ["2 sub.", "mismatch2", "num", "Excluding occurrences with 2 substitutions"],
-    ["≤1 edit", "mismatch1_indel", "num", "Excluding sequences matched with at most 1 substitution, insertion or deletion"],
-    ["≤2 edits", "mismatch2_indel", "num", "Excluding sequences matched with at most 2 edits"],
+    // Substitution hits (findOligo): occurrences with exactly m substitutions.
+    ...[1, 2, 3, 4].map((m) => [`${m} sub.`, `mismatch${m}`, "num",
+      `Substitution hits: excluding occurrences with exactly ${m} substitution${m > 1 ? "s" : ""} (no indels; a sequence can count more than once)`]),
+    // Near matches (testOligo): sequences within m edits, cumulative.
+    ...[1, 2, 3, 4].map((m) => [`≤${m} edit${m > 1 ? "s" : ""}`, `mismatch${m}_indel`, "num",
+      `Near matches: excluding sequences matched with at most ${m} substitution${m > 1 ? "s" : ""}, insertions or deletions (each sequence once)`]),
     ["Region", "region", "text", "Variable/conserved region(s) on the accessibility map"],
     ["Map pos.", "@template", "num", "Start position on the E. coli / S. cerevisiae template"],
     ["Brightness", "average_brightness", "pct0", "Mean relative brightness on the accessibility map"],
@@ -2504,13 +2506,18 @@
     const defaults = () => {
       const settings = clone(state.defaults.oligon);
       settings.tm.conditions = prefsConditions();
+      // The tab's own defaults: thorough test on, no exact hits in the excluding set.
+      settings.thorough = true;
+      settings.max_thorough = 200;
+      settings.find.max_excluding = 0;
+      settings.find.max_excluding_absolute = false;
       return { source: { database: "", patterns: [], excluding_patterns: [], target: "", excluding: "" }, settings };
     };
     const save = () => {
       const values = readForm(form);
       for (const k of ["target", "excluding"]) if (values.source[k].length > OLIGON_SAVE_LIMIT) values.source[k] = "";
       values.kind = sourceKind();
-      values.version = 2;
+      values.version = 5;
       storageSet(OLIGON_KEY, values);
     };
     const updateCounts = () => {
@@ -2535,6 +2542,13 @@
         if (th && Number(th.self_dimer) === 5) th.self_dimer = now.thorough_settings.self_dimer;
         if (th && Number(th.hairpin) === 3) th.hairpin = now.thorough_settings.hairpin;
       }
+      // Version 3 turned the thorough test on by default.
+      if (!(saved.version >= 3) && saved.settings) saved.settings.thorough = true;
+      // Version 4: "In excluded, at most" defaults to 0 % instead of 1 %.
+      const f = saved.settings?.find;
+      if (!(saved.version >= 4) && f && !f.max_excluding_absolute && Number(f.max_excluding) === 0.01) f.max_excluding = 0;
+      // Version 5: 200 candidates tested and ranked instead of 20.
+      if (!(saved.version >= 5) && saved.settings && Number(saved.settings.max_thorough) === 20) saved.settings.max_thorough = 200;
       fillForm(form, saved);
     }
     const lengthsField = field(panel, "settings.find.lengths");
@@ -2546,11 +2560,22 @@
     form.addEventListener("change", save);
     $$('input[name="oligon-source"]', panel).forEach((r) => r.addEventListener("change", () => (setSourceKind(r.value), save())));
     $$("textarea", panel).forEach((ta) => ta.addEventListener("input", updateCounts));
+    // Accessibility filters do nothing without a map: dim and disable them.
+    const mapField = field(panel, "settings.access.gene");
+    const syncMap = () => {
+      for (const el of $$("[data-needs-map]", panel)) {
+        el.classList.toggle("off", !mapField.value);
+        $$("input, select", el).forEach((i) => (i.disabled = !mapField.value));
+      }
+    };
+    mapField.addEventListener("change", syncMap);
+    syncMap();
     $('[data-action="oligon-defaults"]', panel).addEventListener("click", () => {
       const { settings } = defaults();
       settings.access.gene = field(panel, "settings.access.gene").value;
       fillForm(form, { settings });
       syncTm();
+      syncMap();
       save();
     });
 
@@ -2687,6 +2712,11 @@
       const values = readForm(form);
       const settings = prune(values.settings);
       settings.access = { gene: values.settings.access.gene }; // "" = no accessibility
+      if (!settings.access.gene && settings.filter) {
+        // The map's filters are disabled (and would fail) without a map.
+        const { min_class, min_brightness, regions, ...rest } = settings.filter;
+        settings.filter = rest;
+      }
       if (values.settings.rank) settings.rank = { ...settings.rank, columns: values.settings.rank.columns, orders: values.settings.rank.orders, weights: values.settings.rank.weights };
       const source =
         sourceKind() === "database"
@@ -2736,8 +2766,6 @@
 
     function visibleRows() {
       const show = showSelect.value;
-      const best = new Set(result.data.best);
-      if (show === "best") return result.rows.filter((c) => best.has(c.identifier));
       if (show === "ranked") return result.rows.filter((c) => c.rank != null);
       return result.rows;
     }
@@ -2746,12 +2774,10 @@
       const { data } = result;
       const rows = visibleRows();
       const shown = rows.slice(0, OLIGON_ROW_LIMIT);
-      const best = new Set(data.best);
       actions.hidden = tableWrap.hidden = false;
       $('[data-role="count"]', panel).textContent =
         `${rows.length.toLocaleString()} candidate${rows.length === 1 ? "" : "s"}` +
-        (shown.length < rows.length ? ` · first ${shown.length.toLocaleString()} shown` : "") +
-        ` · best ${data.best.length}`;
+        (shown.length < rows.length ? ` · first ${shown.length.toLocaleString()} shown` : "");
       const sort = result.sort;
       table.innerHTML =
         `<thead><tr>${result.columns
@@ -2763,7 +2789,7 @@
           .join("")}</tr></thead>` +
         `<tbody>${shown
           .map(
-            (c) => `<tr data-id="${escapeHtml(c.identifier)}" aria-selected="${c === result.selected}" class="${best.has(c.identifier) ? "best" : ""}${c.passed_filter ? "" : " out"}">${result.columns
+            (c) => `<tr data-id="${escapeHtml(c.identifier)}" aria-selected="${c === result.selected}" class="${c.passed_filter ? "" : "out"}">${result.columns
               .map(([, key, kind]) => `<td class="${kind === "seq" ? "seq" : kind === "text" ? "text" : kind === "cls" ? "cls" : "num"}" ${kind === "seq" ? COPY_ATTRS : ""}>${cell(c, key, kind)}</td>`)
               .join("")}</tr>`,
           )
@@ -2802,12 +2828,11 @@
         .filter((r) => r.name.startsWith("V"))
         .map((r) => `<text x="${((x(r.start) + x(r.end + 1)) / 2).toFixed(1)}" y="${H - 16}" text-anchor="middle">${escapeHtml(r.name)}</text>`)
         .join("");
-      const best = new Set(result.data.best);
       const hits = result.data.candidates
         .filter((c) => c.rank != null && result.template && c.values[result.template] != null)
         .map((c) => {
           const px = x(c.values[result.template]).toFixed(2);
-          const cls = `hit${best.has(c.identifier) ? " best" : ""}${c === result.selected ? " sel" : ""}`;
+          const cls = `hit${c === result.selected ? " sel" : ""}`;
           return `<line class="${cls}" data-id="${escapeHtml(c.identifier)}" x1="${px}" x2="${px}" y1="${top - 8}" y2="${top + ph}"><title>${escapeHtml(c.identifier)} · ${escapeHtml(c.sequence)} · rank ${c.rank}</title></line>`;
         })
         .join("");
@@ -2894,8 +2919,10 @@
           ${v.class ? tile("Accessibility", `<span class="class-chip cls-${escapeHtml(v.class)}">${escapeHtml(v.class)}</span> ${Math.round(v.average_brightness * 100)}%`, `brightness ${Math.round(v.average_min_brightness * 100)}–${Math.round(v.average_max_brightness * 100)}%`) : ""}
           ${tile("Self-dimer ΔG", v.dimer_dG == null ? "—" : `${fmt(v.dimer_dG, 2)}`, `kcal/mol; probe ${v.probe_dimer_dG == null ? "—" : fmt(v.probe_dimer_dG, 2)}`)}
         </div>
+        <div class="oligo-hits" data-role="hits"><h3>Matches</h3><p class="muted">Searching the target and excluded sequences…</p></div>
         ${c.thorough ? `<h3>Thorough test</h3>${thoroughHtml(c.thorough)}` : ""}`;
       box.hidden = false;
+      loadHits(c);
       $$("[data-copy]", box).forEach((b) =>
         b.addEventListener("click", async () => {
           b.textContent = (await copyText(b.dataset.copy)) ? "Copied" : "Copy failed";
@@ -2915,6 +2942,63 @@
         ta.dispatchEvent(new Event("input", { bubbles: true }));
         toast(`Added ${c.identifier} probe to AutoDimer`);
       });
+    }
+
+    // ---- which sequences the selected oligo matches
+
+    // Edits listed: the run's near-match setting, at least 2.
+    const hitEdits = () => {
+      const text = result.request.settings.test?.mismatches ?? state.defaults.oligon.test.mismatches;
+      return Math.max(2, ...String(text).match(/\d+/g)?.map(Number) ?? []);
+    };
+    // Header "ID Domain;...;Genus;Species" -> { id, species } (species = last rank).
+    const strainOf = (name) => {
+      const [id, ...rest] = name.trim().split(/\s+/);
+      const tax = rest.join(" ").split(";").map((t) => t.trim()).filter(Boolean);
+      return { id, species: tax.length ? tax[tax.length - 1] : rest.join(" ") || id };
+    };
+    function hitGroup(title, names, total, note = "") {
+      if (!names.length) return `<div class="hit-group"><h4>${escapeHtml(title)} <span class="muted">· none</span></h4></div>`;
+      const bySpecies = new Map();
+      for (const n of names) {
+        const { id, species } = strainOf(n);
+        if (!bySpecies.has(species)) bySpecies.set(species, []);
+        bySpecies.get(species).push(id);
+      }
+      const rows = [...bySpecies].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+      const SHOW = 6;
+      return `<div class="hit-group"><h4>${escapeHtml(title)} <span class="muted">· ${names.length.toLocaleString()}${total != null ? ` of ${total.toLocaleString()}` : ""} sequence${names.length === 1 && total == null ? "" : "s"}${note}</span></h4>
+        <div class="table-wrap taxa-wrap"><table class="results-table taxa hits"><thead><tr><th>Species</th><th class="num">Seqs</th><th>Sequence IDs (strains)</th></tr></thead><tbody>${rows
+          .map(
+            ([sp, ids]) => `<tr><td class="taxon" title="${escapeHtml(sp)}">${escapeHtml(sp)}</td><td class="num">${ids.length}</td>
+              <td class="ids" title="${escapeHtml(ids.slice(0, 300).join(", "))}${ids.length > 300 ? " …" : ""}">${escapeHtml(ids.slice(0, SHOW).join(", "))}${ids.length > SHOW ? ` <span class="muted">+${ids.length - SHOW} more</span>` : ""}</td></tr>`,
+          )
+          .join("")}</tbody></table></div></div>`;
+    }
+    function renderHits(c, h) {
+      const el = $('[data-role="hits"]', box);
+      if (!el || result.selected !== c) return;
+      const near = h.excluding_hits.reduce((s, g) => s + g.names.length, 0);
+      el.innerHTML = `<div class="detail-head"><h3>Matches</h3><span class="muted">bound = exact match of the target-sense oligo; edits = substitutions, insertions or deletions</span></div>
+        <div class="two-col">
+          ${hitGroup("Target, bound", h.target_hits, h.target)}
+          ${h.target_missed.length ? hitGroup("Target, not bound", h.target_missed, h.target) : ""}
+          ${h.excluding_hits.map((g) => hitGroup(`Excluded, ${g.edits ? `${g.edits} edit${g.edits > 1 ? "s" : ""}` : "exact match"}`, g.names, null, g.edits ? ` · ≤${g.edits}: ${h.excluding_hits.filter((x) => x.edits <= g.edits).reduce((s, x) => s + x.names.length, 0).toLocaleString()}` : "")).join("")}
+        </div>
+        <p class="muted">${near.toLocaleString()} of ${h.excluding.toLocaleString()} excluded sequences within ${h.max_edits} edits.</p>`;
+    }
+    async function loadHits(c) {
+      result.hits ??= new Map();
+      const cached = result.hits.get(c.identifier);
+      if (cached) return renderHits(c, cached);
+      try {
+        const h = await api("/oligon/hits", { source: result.request.source, oligo: c.sequence, max_edits: hitEdits() });
+        result.hits.set(c.identifier, h);
+        renderHits(c, h);
+      } catch (err) {
+        const el = $('[data-role="hits"]', box);
+        if (el && result.selected === c) el.innerHTML = `<h3>Matches</h3><p class="msg error">${escapeHtml(err.message)}</p>`;
+      }
     }
 
     function select(c, scroll = false) {
@@ -2958,8 +3042,7 @@
           if (!data.candidates.length) return;
           showSelect.value = data.candidates.some((c) => c.rank != null) ? "ranked" : "all";
           renderSummary();
-          const first = data.candidates.find((c) => c.identifier === data.best[0]) || rows[0];
-          select(first, true);
+          select(rows[0], true); // rows are sorted by rank
         } catch (err) {
           clearResults();
           setStatus(panel, err.message, "error");
@@ -2974,11 +3057,12 @@
       const lines = rows.map((c) => [c.identifier, c.sequence, ...cols.map((k) => c.values[k] ?? ""), ...(withRank ? [c.rank] : [])].join("\t"));
       return [head.join("\t"), ...lines].join("\n") + "\n";
     };
-    const bestRows = () => result.data.best.map((id) => result.data.candidates.find((c) => c.identifier === id));
+    const rankedRows = () => result.data.candidates.filter((c) => c.rank != null).sort((a, b) => a.rank - b.rank);
     $('[data-action="export-log"]', panel).addEventListener("click", () => result && download(`${base()}_log.tsv`, tsv(result.data.candidates, false), "text/tab-separated-values"));
-    $('[data-action="export-best"]', panel).addEventListener("click", () => result && download(`${base()}_best.tsv`, tsv(bestRows(), true), "text/tab-separated-values"));
+    $('[data-action="export-ranked"]', panel).addEventListener("click", () => result && download(`${base()}_ranked.tsv`, tsv(rankedRows(), true), "text/tab-separated-values"));
     $('[data-action="export-fasta"]', panel).addEventListener("click", () => result && download(`${base()}_candidates.fasta`, visibleRows().map((c) => `>${c.identifier}\n${c.sequence}\n`).join("")));
     $('[data-action="export-probes"]', panel).addEventListener("click", () => result && download(`${base()}_probes.fasta`, visibleRows().map((c) => `>${c.identifier}_revCom\n${c.values.revCom}\n`).join("")));
+
     window.addEventListener("resize", () => result && !panel.hidden && renderPlot());
     $('.tabs [data-tab="oligon"]').addEventListener("click", () => result && requestAnimationFrame(renderPlot));
   }
@@ -3253,6 +3337,365 @@
     }
   }
 
+  // ---------------------------------------------------------- oligo search
+
+  const SEARCH_KEY = "poet.search.v1";
+  // Longer records show only the lines around their sites.
+  const SEARCH_FULL_LIMIT = 20000;
+  const COMPLEMENT = { A: "T", C: "G", G: "C", T: "A", N: "N" };
+  const complementOf = (s) => s.replace(/./g, (c) => COMPLEMENT[c] ?? c);
+  const reverseComplementOf = (s) => complementOf(s).split("").reverse().join("");
+
+  // Accession, then the header's last field (the species in SILVA-style taxonomies).
+  function headerParts(name) {
+    const [id, ...rest] = name.split(/\s+/);
+    const desc = rest.join(" ");
+    const last = desc.split(";").map((s) => s.trim()).filter(Boolean).pop() ?? "";
+    return { id, desc, last };
+  }
+
+  function initSearch() {
+    const panel = $("#tab-search");
+    const form = $("form", panel);
+    const dbSelect = $('[data-role="database"]', panel);
+    const dbHelp = $('[data-role="database-help"]', panel);
+    const summary = $('[data-role="hit-summary"]', panel);
+    const tableWrap = $('[data-role="table-wrap"]', panel);
+    const table = $('[data-role="table"]', panel);
+    const box = $('[data-role="record"]', panel);
+    const recordStatus = (msg, kind = "") => {
+      $('[data-role="record-status"]', panel).innerHTML = msg ? `<p class="msg ${kind}">${escapeHtml(msg)}</p>` : "";
+    };
+    let search = null; // { request, data, selected }
+    let record = null; // the shown record (API response)
+    let loading = 0;
+
+    const values = () => {
+      const v = readForm(form);
+      return { database: v.database, oligo: v.oligo.replace(/\s+/g, "").toUpperCase(), patterns: v.patterns, max_edits: Number(v.max_edits), strands: v.strands || "both" };
+    };
+    const save = () => storageSet(SEARCH_KEY, readForm(form));
+    const saved = storageGet(SEARCH_KEY);
+    if (saved && typeof saved === "object") fillForm(form, saved);
+    form.addEventListener("input", save);
+    form.addEventListener("change", save);
+
+    let dbValue = saved?.database ?? "";
+    refdbs.subscribe((info) => {
+      const dbs = info.databases;
+      dbSelect.innerHTML = dbs.length
+        ? dbs.map((d) => `<option value="${escapeHtml(d.name)}" title="${escapeHtml(d.path)}">${escapeHtml(d.name)}</option>`).join("")
+        : '<option value="">(no databases configured)</option>';
+      dbSelect.value = dbValue && dbs.some((d) => d.name === dbValue) ? dbValue : dbs[0]?.name ?? "";
+      dbHelp.hidden = dbs.length > 0;
+      dbHelp.innerHTML = "No databases yet: add them in Preferences.";
+    });
+    dbSelect.addEventListener("change", () => (dbValue = dbSelect.value));
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      busy(event.submitter, run);
+    });
+
+    async function run() {
+      const request = values();
+      setStatus(panel, "Searching…", "busy");
+      try {
+        const data = await api("/search", request);
+        setStatus(panel, "");
+        search = { request, data, selected: null };
+        renderHits();
+        if (data.hits.length) await show(data.hits[0]);
+        else {
+          box.hidden = true;
+          record = null;
+        }
+      } catch (err) {
+        setStatus(panel, err.message, "error");
+      }
+    }
+
+    function renderHits() {
+      const { data, request } = search;
+      const n = (v, one, many) => `${v.toLocaleString()} ${v === 1 ? one : many}`;
+      // Only what the table cannot show: no match at all, or a cut-off list.
+      summary.innerHTML = !data.total
+        ? `None of the ${data.sequences.toLocaleString()}${request.patterns.length ? " selected" : ""} sequences holds ${escapeHtml(data.oligo)}${data.max_edits ? ` within ${n(data.max_edits, "edit", "edits")}` : ""}.`
+        : data.hits.length < data.total
+          ? `The first ${data.hits.length.toLocaleString()} of ${n(data.total, "sequence", "sequences")} are listed.`
+          : "";
+      summary.hidden = !summary.innerHTML;
+      $('[data-role="hit-count"]', panel).textContent = ` (${data.total.toLocaleString()})`;
+      summary.classList.toggle("warn", !data.total);
+      tableWrap.hidden = !data.hits.length;
+      tableWrap.scrollTop = 0;
+      table.innerHTML = `<thead><tr><th>Sequence</th><th class="num" title="Edits of the best site">Edits</th><th class="num" title="Start of the best site">Pos</th><th title="+: the oligo as given; −: its reverse complement">Strand</th></tr></thead>
+        <tbody>${data.hits
+          .map((h, i) => {
+            const p = headerParts(h.name);
+            return `<tr data-row="${i}" aria-selected="${search.selected === i}" title="${escapeHtml(h.name)}">
+              <td class="hit-name"><span class="hit-id">${escapeHtml(p.id)}</span> <span class="muted">${escapeHtml(p.last)}</span></td>
+              <td class="num">${h.edits}</td><td class="num">${h.position.toLocaleString()}</td>
+              <td>${h.strands.replace("-", "−")}${h.sites > 1 ? ` <span class="muted">×${h.sites}</span>` : ""}</td></tr>`;
+          })
+          .join("")}</tbody>`;
+    }
+
+    table.addEventListener("click", (event) => {
+      const tr = event.target.closest("tr[data-row]");
+      if (!tr || selectingText()) return;
+      show(search.data.hits[Number(tr.dataset.row)]);
+    });
+    table.addEventListener("keydown", (event) => {
+      if (!search || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      const next = Math.max(0, Math.min(search.data.hits.length - 1, (search.selected ?? -1) + (event.key === "ArrowDown" ? 1 : -1)));
+      show(search.data.hits[next]);
+    });
+    table.tabIndex = 0;
+
+    async function show(hit) {
+      search.selected = search.data.hits.indexOf(hit);
+      for (const tr of $$("tbody tr", table)) tr.setAttribute("aria-selected", String(Number(tr.dataset.row) === search.selected));
+      $(`tbody tr[data-row="${search.selected}"]`, table)?.scrollIntoView({ block: "nearest" });
+      const token = ++loading;
+      const { database, oligo, max_edits, strands } = search.request;
+      recordStatus("Loading sequence…", "busy");
+      try {
+        const data = await api("/search/record", { database, oligo, max_edits, strands, index: hit.index, name: hit.name });
+        if (token !== loading) return;
+        recordStatus("");
+        record = data;
+        renderRecord();
+      } catch (err) {
+        if (token === loading) recordStatus(err.message, "error");
+      }
+    }
+
+    function renderRecord() {
+      const r = record;
+      const p = headerParts(r.name);
+      const plural = (v, w) => `${v.toLocaleString()} ${w}${v === 1 ? "" : "s"}`;
+      box.hidden = false;
+      box.innerHTML = `
+        <div class="detail-head">
+          <h2>${escapeHtml(p.id)}</h2>
+          <span class="muted">${plural(r.sequence.length, "base")} · ${plural(r.sites.length, "site")}</span>
+        </div>
+        ${p.desc ? `<p class="search-desc">${escapeHtml(p.desc)}</p>` : ""}
+        <div class="site-list">${r.sites.map((s, i) => siteCard(s, i)).join("")}</div>
+        <div class="sv-legend">
+          <span><i class="sw-seq top">ACGT</i><b>Database sequence</b> <span class="muted">5′→3′, top line</span></span>
+          <span><i class="sw-seq comp">TGCA</i><b>Complementary strand</b> <span class="muted">3′←5′, below the ruler; its reverse complement</span></span>
+          <span><i class="sw plus"></i>oligo matching the database sequence</span>
+          <span><i class="sw minus"></i>oligo matching its reverse complement (drawn 3′←5′)</span>
+        </div>
+        <div class="seqview" data-role="seqview"></div>`;
+      $$("[data-site]", box).forEach((el) =>
+        el.addEventListener("click", () => {
+          const target = $(`.sv-feature[data-site="${el.dataset.site}"]`, box);
+          target?.scrollIntoView({ block: "center", behavior: "smooth" });
+          target?.classList.add("flash");
+          setTimeout(() => target?.classList.remove("flash"), 1200);
+        }),
+      );
+      renderSeqView();
+    }
+
+    // A site's alignment columns in top-strand sense: { pos, db, ol, ins }. Columns
+    // with ins are oligo bases the record lacks (before record position pos);
+    // db "-" there, ol "-" where the record has a base the oligo lacks.
+    function siteColumns(s) {
+      const seq = record.sequence;
+      const sense = s.strand === "+" ? record.oligo : reverseComplementOf(record.oligo);
+      const ins = new Map();
+      for (const pos of s.insertions) ins.set(pos, (ins.get(pos) ?? 0) + 1);
+      const cols = [];
+      let o = 0;
+      for (let pos = s.start; pos <= s.end; pos++) {
+        for (let k = 0; k < (ins.get(pos) ?? 0); k++) cols.push({ pos, db: "-", ol: sense[o++], ins: true });
+        if (pos === s.end) break;
+        const a = s.aligned[pos - s.start];
+        if (a !== "-") o++;
+        cols.push({ pos, db: seq[pos], ol: a, ins: false });
+      }
+      return cols;
+    }
+
+    const siteMatch = (s) => (s.strand === "+" ? "the database sequence" : "the reverse complement of the database sequence");
+
+    // The site as a duplex: the oligo 5′→3′ on top, paired with the strand it
+    // binds, written 3′→5′ beneath it (G over C, not G over G).
+    function siteCard(s, i) {
+      let cols = siteColumns(s);
+      if (s.strand === "-") cols = cols.reverse().map((c) => ({ db: complementOf(c.db), ol: complementOf(c.ol) }));
+      let top = "", mid = "", bottom = "";
+      for (const { db, ol } of cols) {
+        const pairs = db === ol;
+        const partner = complementOf(db);
+        top += pairs ? ol : `<b>${ol}</b>`;
+        mid += pairs ? "|" : " ";
+        bottom += pairs ? partner : `<b>${partner}</b>`;
+      }
+      const edits = s.edits === 0 ? "exact" : `${s.edits} edit${s.edits === 1 ? "" : "s"}`;
+      const target = s.strand === "+" ? "complementary strand" : "database sequence";
+      return `<button type="button" class="site-card ${s.strand === "+" ? "plus" : "minus"}" data-site="${i}" title="Show in the sequence">
+        <span class="site-head"><b>Site ${i + 1}</b> · ${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()} · ${edits}</span>
+        <pre><span class="muted">5′ </span>${top}<span class="muted"> 3′  oligo</span>\n   ${mid}\n<span class="muted">3′ </span>${bottom}<span class="muted"> 5′  ${target}</span></pre></button>`;
+    }
+
+    // Characters per line: as many whole tens as fit beside the position gutter.
+    function lineWidth(view, gutter) {
+      const probe = document.createElement("span");
+      probe.className = "sv-probe";
+      probe.textContent = "0".repeat(100);
+      view.append(probe);
+      const ch = probe.getBoundingClientRect().width / 100 || 7.8;
+      probe.remove();
+      // 3 more characters for the 3′/5′ tag after each strand.
+      return Math.max(1, Math.floor((view.clientWidth - 8) / ch - gutter - 3) / 10 | 0) * 10;
+    }
+
+    function renderSeqView() {
+      const view = $('[data-role="seqview"]', box);
+      if (!view || !record) return;
+      const seq = record.sequence;
+      // Position, a space, the 5′/3′ tag and a space.
+      const gutter = Math.max(seq.length.toLocaleString().length, 3) + 5;
+      const width = lineWidth(view, gutter);
+      const lines = Math.ceil(seq.length / width);
+      view.style.setProperty("--gutter", `${gutter}ch`);
+      // Lines to draw: all, or for long records those near a site.
+      let shown = [...Array(lines).keys()];
+      if (seq.length > SEARCH_FULL_LIMIT) {
+        const keep = new Set();
+        for (const s of record.sites) {
+          for (let l = Math.floor(s.start / width) - 1; l <= Math.floor((s.end - 1) / width) + 1; l++) if (l >= 0 && l < lines) keep.add(l);
+        }
+        shown = [...keep].sort((a, b) => a - b);
+      }
+      // Per-position marks: site cover on each strand, mismatches, insertions.
+      const cover = { "+": new Uint8Array(seq.length), "-": new Uint8Array(seq.length) };
+      const mis = { "+": new Uint8Array(seq.length), "-": new Uint8Array(seq.length) };
+      const ins = []; // [pos, site]
+      const columns = record.sites.map(siteColumns);
+      record.sites.forEach((s, i) => {
+        cover[s.strand].fill(1, s.start, s.end);
+        for (const pos of s.mismatches) mis[s.strand][pos] = 1;
+        for (const pos of s.insertions) ins.push([pos, i]);
+      });
+      // Bases of [from, to) as spans of equal class.
+      const runs = (bases, from, to, fn) => {
+        let html = "", cls = null, text = "";
+        const flush = () => {
+          if (text) html += cls ? `<span class="${cls}">${text}</span>` : text;
+          text = "";
+        };
+        for (let p = from; p < to; p++) {
+          const c = fn(p);
+          if (c !== cls) flush();
+          cls = c;
+          text += escapeHtml(bases[p]);
+        }
+        flush();
+        return html;
+      };
+      const comp = complementOf(seq);
+      const gap = (n) => `<div class="sv-gap">⋯ ${n.toLocaleString()} bases ⋯</div>`;
+      let html = "";
+      let prev = -1;
+      for (const l of shown) {
+        if (l !== prev + 1) html += gap((l - prev - 1) * width);
+        prev = l;
+        const from = l * width, to = Math.min(seq.length, from + width);
+        const n = to - from;
+        const topFn = (p) => (cover["+"][p] ? `sv-site plus${mis["+"][p] ? " sv-mis" : ""}` : null);
+        const botFn = (p) => (cover["-"][p] ? `sv-site minus${mis["-"][p] ? " sv-mis" : ""}` : null);
+        // Ruler: minor ticks every 5, major every 10 (numbered).
+        let ticks = "", nums = "";
+        for (let p = from; p < to; p++) {
+          const pos = p + 1;
+          if (pos % 10 === 0) {
+            ticks += `<span class="sv-tick major" style="left:${p - from + 0.5}ch"></span>`;
+            nums += `<span class="sv-num" style="left:${p - from + 0.5}ch"><i>${pos.toLocaleString()}</i></span>`;
+          }
+          else if (pos % 5 === 0) ticks += `<span class="sv-tick" style="left:${p - from + 0.5}ch"></span>`;
+        }
+        // Oligo bases the record lacks: carets between bases, across both strands.
+        let marks = "";
+        for (const [pos, site] of ins) {
+          if (pos < from || pos > to || (pos === to && to !== seq.length && pos !== from)) continue;
+          marks += `<span class="sv-insert" style="left:${pos - from}ch" title="Site ${site + 1}: the oligo has an extra base here"></span>`;
+        }
+        // Feature lanes: sites on this line, stacked when they overlap; + arrows
+        // above the database sequence (lane 0 nearest to it), − arrows below
+        // the complementary strand.
+        const lanes = { "+": [], "-": [] };
+        const placed = []; // [strand, lane, html with LANE_TOP placeholder]
+        record.sites.forEach((s, i) => {
+          if (s.end <= from || s.start >= to) return;
+          const a = Math.max(s.start, from) - from, b = Math.min(s.end, to) - from;
+          const strandLanes = lanes[s.strand];
+          let lane = strandLanes.findIndex((end) => end <= a);
+          if (lane < 0) lane = strandLanes.push(0) - 1;
+          strandLanes[lane] = b + 1;
+          const cut = `${s.start < from ? " cut-start" : ""}${s.end > to ? " cut-end" : ""}`;
+          // The oligo's bases under the strand it matches: as given on +, complemented
+          // (read 3′→5′) on −, so each sits under the base it is compared with.
+          const plus = s.strand === "+";
+          const lo = a + from;
+          let letters = "", carets = "";
+          for (const c of columns[i]) {
+            if (c.pos < lo || c.pos > b + from || (c.pos === b + from && !c.ins)) continue;
+            const ol = plus ? c.ol : complementOf(c.ol);
+            const db = plus ? c.db : complementOf(c.db);
+            if (c.ins) {
+              carets += `<span class="sv-feat-ins" style="left:${c.pos - lo}ch" title="The oligo has an extra ${escapeHtml(ol)} here"></span>`;
+            } else if (c.db === c.ol) letters += escapeHtml(ol);
+            else {
+              const tip = c.ol === "-" ? `The oligo lacks the ${db} here` : `Oligo ${ol}, ${plus ? "database" : "complementary strand"} ${db}`;
+              letters += `<span class="mm" title="${tip}">${escapeHtml(ol)}</span>`;
+            }
+          }
+          const edits = s.edits === 0 ? "exact" : `${s.edits} edit${s.edits === 1 ? "" : "s"}`;
+          placed.push([s.strand, lane, `<span class="sv-feature ${plus ? "plus" : "minus"}${cut}" data-site="${i}" style="left:${a}ch;width:${b - a}ch;top:LANE_TOPpx" title="Site ${i + 1}: ${(s.start + 1).toLocaleString()}–${s.end.toLocaleString()}, matches ${siteMatch(s)}, ${edits}">${letters}${carets}</span>`]);
+        });
+        const features = (strand) => {
+          const count = lanes[strand].length;
+          if (!count) return "";
+          const html = placed
+            .filter(([st]) => st === strand)
+            .map(([, lane, h]) => h.replace("LANE_TOP", String((strand === "+" ? count - 1 - lane : lane) * 20)))
+            .join("");
+          return `<div class="sv-features ${strand === "+" ? "above" : "below"}" style="width:${n}ch;height:${count * 20}px">${html}</div>`;
+        };
+        html += `<div class="sv-line">
+          <div class="sv-row sv-scale"><span class="sv-pos"></span><span class="sv-seq" style="width:${n}ch">${nums}</span></div>
+          ${features("+")}
+          <div class="sv-row sv-top"><span class="sv-pos"><span class="sv-n">${(from + 1).toLocaleString()}</span><span class="sv-end">5′</span></span><span class="sv-seq">${runs(seq, from, to, topFn)}</span><span class="sv-end">3′</span></div>
+          <div class="sv-row sv-ruler"><span class="sv-pos"></span><span class="sv-seq" style="width:${n}ch">${ticks}</span></div>
+          <div class="sv-row sv-comp"><span class="sv-pos"><span class="sv-end">3′</span></span><span class="sv-seq">${runs(comp, from, to, botFn)}</span><span class="sv-end">5′</span></div>
+          <div class="sv-marks" style="width:${n}ch;top:calc(var(--sv-scale) + ${lanes["+"].length ? lanes["+"].length * 20 + 4 : 0}px)">${marks}</div>
+          ${features("-")}
+        </div>`;
+      }
+      if (prev < lines - 1) html += gap(seq.length - (prev + 1) * width);
+      view.innerHTML = html;
+      view.dataset.width = width;
+    }
+
+    let resizeTimer;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const view = !panel.hidden && $('[data-role="seqview"]', box);
+        if (view && lineWidth(view, parseFloat(view.style.getPropertyValue("--gutter"))) !== Number(view.dataset.width)) renderSeqView();
+      }, 150);
+    });
+    // Drawn while hidden, the view had no width: redraw when the tab is shown.
+    $('.tabs [data-tab="search"]').addEventListener("click", () => requestAnimationFrame(renderSeqView));
+  }
+
   // ------------------------------------------------------------------- init
 
   async function init() {
@@ -3278,6 +3721,7 @@
     initOligon();
     initSequenceBoxes();
     initAutoDimer();
+    initSearch();
     document.addEventListener("change", (event) => {
       if (event.target instanceof HTMLSelectElement && event.target.dataset.type === "bool") updateUnits(event.target.closest("form"));
     });

@@ -28,6 +28,7 @@ and give identical output. What changed is listed under
 - [Secondary structure (RNAfold)](#secondary-structure-rnafold)
 - [Universal primers from an alignment (DegePrime)](#universal-primers-from-an-alignment-degeprime)
 - [Probes and primers for one group (OligoN-Design)](#probes-and-primers-for-one-group-oligon-design)
+- [Finding an oligo in a database (Oligo search)](#finding-an-oligo-in-a-database-oligo-search)
 - [Degenerate (wobble) primers](#degenerate-wobble-primers)
 - [Screening a multiplex set (AutoDimer)](#screening-a-multiplex-set-autodimer)
 - [Preferences](#preferences)
@@ -366,19 +367,20 @@ from SILVA or PR2.
    excluding FASTA file.
 2. **Candidate search**: every k-mer of the target sequences of the given
    *Lengths* (18 to 23 by default) is a candidate. It is kept if it occurs
-   in at least *Min. in target* (0.8 = 80 %) of the target sequences and at
-   most *Max. in excluding* (0.01) of the excluding ones. Tick the boxes to
-   give numbers of sequences instead of fractions.
+   in at least *In target, at least* (80 %) of the target sequences and at
+   most *In excluded, at most* (0 % in the web UI, i.e. in none;
+   OligoN-Design's 1 % on the CLI) of the excluding ones. Switch % to
+   *seqs* to give numbers of sequences instead.
 3. **Specificity and accessibility**: for every candidate POET counts the
    excluding sequences it still matches with up to 1 or 2 substitutions,
-   insertions or deletions (*Edits tested*), and rates its binding site on
+   insertions or deletions (*Specificity → Near matches*), and rates its binding site on
    the rRNA accessibility map of *E. coli* 16S or *S. cerevisiae* 18S
    (Behrens et al. 2003): classes I (brightest) to VI. Accessibility uses
    MAFFT to place the oligos on the map, as OligoN-Design does; the
    downloadable app includes MAFFT.
 4. Optionally **filter** the candidates (weakest class, brightness, GC,
-   regions such as V2 or V4, …) and run the **thorough test** on the best
-   ones: self-dimers and hairpins (screened with AutoDimer, as in the
+   regions such as V2 or V4, …). The **thorough test** (on by default) runs
+   on the best ones: self-dimers and hairpins (screened with AutoDimer, as in the
    AutoDimer tab), the longest run of one base and wildcard matches in the
    excluding set, with the matching taxa listed.
 5. Click **Find specific oligos**. Candidates are ranked by the mean rank of
@@ -389,8 +391,15 @@ from SILVA or PR2.
    its reverse complement (the FISH probe or a reverse primer), both Tms,
    the formamide concentration for 35 °C hybridisation and the thorough
    test. *Primer analysis* and *Add to AutoDimer* take it to those tabs;
-   *Log*, *Best*, *Oligos* and *Probes* export OligoN-Design's tables and
+   *Log*, *Ranked* (the ranked candidates with their rank, like
+   OligoN-Design's `_best.tsv`), *Oligos* and *Probes* export the tables and
    FASTA files.
+
+   *Matches*, in the details, lists the sequences the oligo hits, grouped by
+   species with their sequence IDs (strains): the target sequences it binds
+   (exact match) and those it misses, and the excluded sequences it matches
+   exactly, with 1 edit, with 2 edits and so on (edits are substitutions,
+   insertions or deletions; up to the *Near matches* setting, at least 2).
 
 For example, `Bifidobacterium` in a 1,572-sequence 16S database finds,
 among others, the binding site of the published genus probe Bif164
@@ -420,6 +429,29 @@ among the listed names and never send a file path.
 
 This is a port of OligoN-Design by Sandin et al. (2026); see
 [OligoN-Design details](#oligon-design-details).
+
+## Finding an oligo in a database (Oligo search)
+
+The *Oligo search* tab finds where an oligo (a primer or probe you already
+have) binds in a reference database (see *Reference databases* above).
+
+1. Enter the oligo 5′→3′ (at least 8 bases; U is read as T), choose the
+   database and, optionally, a text the headers must contain (e.g. a genus;
+   separate several with commas).
+2. Choose how many **edits** (substitutions, insertions or deletions, up to
+   4) a match may have, and the **strand**: *both*, *+* (the oligo as given
+   is in the database sequence) or *−* (its reverse complement is).
+3. Click **Search**. The matching sequences are listed best first (fewest
+   edits, then database order; the first 1,000 are listed), with the
+   position of their best site and their number of sites.
+4. Click a sequence to see it as a wrapped double-strand map: the database
+   sequence over its complementary strand, a ruler, and an arrow for every
+   site carrying the oligo's bases, with mismatches boxed and insertions
+   marked. Arrows of + sites are drawn above the sequence, − sites below.
+   Each site also gets a card with its alignment; clicking a card scrolls
+   to its arrow. Sequences over 20 kb show only the lines near the sites.
+
+Matching uses the same edit distance as OligoN-Design's near matches.
 
 ## Degenerate (wobble) primers
 
@@ -766,6 +798,7 @@ src/poet_primers/
   oligon_access.py   rRNA accessibility maps, MAFFT placement, consensus
   oligon_thorough.py self-dimers, hairpins and wildcard matches (testThorough)
   oligon_cli.py  `poet-primers oligon`
+  oligo_search.py  an oligo's sites in a reference database (Oligo search tab)
   refdb.py       reference FASTA databases from databases.ini
   cli.py         command-line entry point (no command: desktop window)
   desktop.py     standalone desktop window (pywebview) for `serve --window`

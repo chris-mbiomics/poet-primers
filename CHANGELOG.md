@@ -7,6 +7,15 @@ All notable changes to POET are listed here. Versions follow
 
 ### Added
 
+- **Oligo search** tab: search a reference database (optionally only headers
+  containing a text) for an oligo on both strands or only one, exact or
+  within up to 4 edits. Matching sequences are listed best first; the chosen
+  one is shown as a wrapped double-strand map with a ruler, site arrows
+  carrying the oligo's bases, mismatches boxed and insertions marked, plus
+  an alignment card for each site.
+- OligoN-Design details list the matched sequences (*Matches*) by species
+  and sequence ID (strain): target sequences bound and not bound, and
+  excluded sequences matched exactly, with 1 edit, 2 edits and so on.
 - **Duplex Tm**: adjacent DNA/DNA mismatches between two Watson-Crick pairs
   are no longer rejected but treated as an internal loop (SantaLucia & Hicks
   2004 loop initiation plus the closing pairs' single-mismatch terms, as in
@@ -18,6 +27,15 @@ All notable changes to POET are listed here. Versions follow
   and all twelve single internal mismatches in RNA/DNA hybrids, 1 M NaCl.
   Results computed with them carry a warning that the source is not
   peer-reviewed.
+
+### Changed
+
+- OligoN-Design tab: specificity settings regrouped into *Near matches* and
+  *Substitution hits* (each up to 4), a separate *Accessibility* card whose
+  filters are disabled without a map, and a leaner *Filter* card. The
+  thorough test is on by default and tests and ranks 200 candidates; *In
+  excluded, at most* defaults to 0 %. *Best* is replaced by the ranked
+  candidates (*Ranked (TSV)*).
 
 ## [2.5.0] - 2026-12-16
 

@@ -121,6 +121,7 @@
     <button role="tab" data-tab="rnafold" aria-selected="false">RNAfold</button>
     <button role="tab" data-tab="universal" aria-selected="false">DegePrime</button>
     <button role="tab" data-tab="oligon" aria-selected="false">OligoN-Design</button>
+    <button role="tab" data-tab="search" aria-selected="false">Oligo search</button>
     <button role="tab" data-tab="degenerate" aria-selected="false">Degenerate analysis</button>
     <button role="tab" data-tab="autodimer" aria-selected="false">AutoDimer</button>
     <button role="tab" data-tab="prefs" aria-selected="false">Preferences</button>
@@ -598,68 +599,89 @@
           </label>
           {{ share("settings.find.min_target", "settings.find.min_target_absolute", "In target, at least", min_count=1) }}
           {{ share("settings.find.max_excluding", "settings.find.max_excluding_absolute", "In excluded, at most") }}
-          {{ num("settings.find.gc_min", "GC min (%)", "1", 0, "any", max=100, percent="") }}
-          {{ num("settings.find.gc_max", "GC max (%)", "1", 0, "any", max=100, percent="") }}
         </div>
       </fieldset>
       <fieldset class="card">
         <legend>Specificity</legend>
+        <div class="subgroup">
+          <h4>Near matches <span class="muted">· substitutions, insertions and deletions</span></h4>
+          <div class="grid">
+            {{ edits("settings.test.mismatches", "Up to", [("0", "off"), ("1", "1 edit"), ("1 2", "2 edits"), ("1 2 3", "3 edits"), ("1 2 3 4", "4 edits")], "Excluded sequences matched with at most this many edits, each sequence counted once. Each level gets its own column (≤1 edit, ≤2 edits, …)") }}
+          </div>
+        </div>
+        <div class="subgroup">
+          <h4>Substitution hits <span class="muted">· substitutions only, no gaps</span></h4>
+          <div class="grid">
+            {{ edits("settings.find.mismatches", "Up to", [("0", "off"), ("1", "1"), ("1 2", "2"), ("1 2 3", "3"), ("1 2 3 4", "4")], "Occurrences in excluded sequences with 1, 2, … substituted bases; a sequence can count more than once. Each level gets its own column (1 sub., 2 sub., …)") }}
+          </div>
+          <details class="advanced">
+            <summary>Substitution positions</summary>
+            <div class="grid two">
+              {{ num("settings.find.flank", "Within ends (nt)", "1", 0, max=30, hint="Also count substitution hits whose substitutions are all within this many bases of either end") }}
+              {{ num("settings.find.centre", "Within centre (nt)", "1", 0, max=30, hint="Also count substitution hits whose substitutions are all in this many central bases") }}
+            </div>
+          </details>
+        </div>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Accessibility</legend>
+        <p class="help">Where the oligo binds on the rRNA accessibility map (Behrens et al. 2003): classes I (brightest) to VI.</p>
         <div class="grid">
-          {{ edits("settings.test.mismatches", "Near matches, up to", [("0", "off"), ("1", "1 edit"), ("1 2", "2 edits"), ("1 2 3", "3 edits")], "Count excluded sequences matching with up to this many substitutions, insertions or deletions. Each level from 1 up gets its own column (≤1 edit, ≤2 edits, …)") }}
-          {{ edits("settings.find.mismatches", "Substitutions, up to", [("0", "off"), ("1", "1"), ("1 2", "2")], "Faster count allowing substitutions only. Each level from 1 up gets its own column") }}
           <label class="field">
-            <span>Accessibility map</span>
+            <span>Map</span>
             <select data-path="settings.access.gene">
               <option value="16S">16S (E. coli)</option>
               <option value="18S">18S (S. cerevisiae)</option>
               <option value="">off</option>
             </select>
           </label>
-        </div>
-        <p class="help warn" data-role="mafft-status" hidden></p>
-        <details class="advanced">
-          <summary>Mismatch positions</summary>
-          <div class="grid two">
-            {{ num("settings.find.flank", "Within ends (nt)", "1", 0, max=30, hint="Also count substitution hits whose mismatches are all within this many bases of either end") }}
-            {{ num("settings.find.centre", "Within centre (nt)", "1", 0, max=30, hint="Also count substitution hits whose mismatches are all in this many central bases") }}
-          </div>
-        </details>
-      </fieldset>
-      <fieldset class="card">
-        <legend>Filter</legend>
-        <div class="grid">
-          <label class="field">
-            <span>Accessibility at least</span>
+          <label class="field" data-needs-map>
+            <span>Class at least</span>
             <select data-path="settings.filter.min_class">
               <option value="">any</option>
               <option value="I">I (brightest)</option><option value="II">II</option><option value="III">III</option>
               <option value="IV">IV</option><option value="V">V</option><option value="VI">VI</option>
             </select>
           </label>
-          {{ num("settings.filter.min_brightness", "Brightness min (%)", "1", 0, "any", max=100, percent="") }}
-          <label class="field" title="Keep oligos in any of these regions">
+          <label class="field" data-needs-map>
+            <span>Brightness min (%)</span>
+            <input type="number" data-path="settings.filter.min_brightness" step="1" min="0" max="100" data-percent="" placeholder="any">
+          </label>
+          <label class="field" data-needs-map title="Keep oligos in any of these regions">
             <span>Regions</span>
             <input type="text" data-path="settings.filter.regions" data-type="list" spellcheck="false" autocomplete="off" placeholder="any, e.g. V2, V4">
           </label>
         </div>
-        <details class="advanced">
-          <summary>More</summary>
+        <p class="help warn" data-role="mafft-status" hidden></p>
+      </fieldset>
+      <fieldset class="card">
+        <legend>Filter</legend>
+        <details class="subgroup">
+          <summary>Near matches</summary>
           <div class="grid">
             <label class="field">
-              <span>Hit limits in</span>
+              <span>Limits in</span>
               <select data-path="settings.filter.absolute" data-type="bool">
                 <option value="false">% of sequences</option>
                 <option value="true">sequences</option>
               </select>
             </label>
-            {{ num("settings.filter.min_target", "In target, at least", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
-            {{ num("settings.filter.max_excluding", "In excluded, at most", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
-            {{ num("settings.filter.max_mismatch1", "≤1 edit, at most", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
-            {{ num("settings.filter.max_mismatch2", "≤2 edits, at most", "any", 0, "any", max=100, percent="settings.filter.absolute") }}
-            {{ num("settings.filter.gc_min", "GC min (%)", "1", 0, "any", max=100, percent="") }}
-            {{ num("settings.filter.gc_max", "GC max (%)", "1", 0, "any", max=100, percent="") }}
+            {{ num("settings.filter.max_mismatch1", "≤1 edit, at most", "any", 0, "any", hint="Near matches with at most 1 edit; with near matches off, substitution hits with exactly 1 substitution", max=100, percent="settings.filter.absolute") }}
+            {{ num("settings.filter.max_mismatch2", "≤2 edits, at most", "any", 0, "any", hint="Near matches with at most 2 edits; with near matches off, substitution hits with exactly 2 substitutions", max=100, percent="settings.filter.absolute") }}
+          </div>
+        </details>
+        <details class="subgroup">
+          <summary>GC and Tm</summary>
+          <div class="grid four">
+            {{ num("settings.find.gc_min", "GC min (%)", "1", 0, "any", max=100, percent="", hint="Applied during the candidate search (findOligo)") }}
+            {{ num("settings.find.gc_max", "GC max (%)", "1", 0, "any", max=100, percent="", hint="Applied during the candidate search (findOligo)") }}
             {{ num("settings.filter.tm_min", "Tm min (°C)", "1", 0, "any", max=100) }}
             {{ num("settings.filter.tm_max", "Tm max (°C)", "1", 0, "any", max=100) }}
+          </div>
+        </details>
+        <details class="subgroup">
+          <summary>Dimers <span class="muted">· needs the thorough test</span></summary>
+          <div class="grid">
             {{ num("settings.filter.max_self_dimer", "Self-dimers, at most", "1", 0, "any") }}
             {{ num("settings.filter.max_hairpin", "Hairpins, at most", "1", 0, "any") }}
           </div>
@@ -673,7 +695,7 @@
         <details class="advanced">
           <summary>Settings</summary>
           <div class="grid">
-            {{ num("settings.max_thorough", "Candidates", "1", 1, max=500) }}
+            {{ num("settings.max_thorough", "Candidates", "1", 1, max=500, hint="How many of the best candidates are tested and ranked") }}
             {{ num("settings.thorough_settings.self_dimer", "Min. dimer score", "1", 0, max=30, hint="AutoDimer score (matches minus mismatches); 0 = off") }}
             {{ num("settings.thorough_settings.hairpin", "Min. hairpin score", "1", 0, max=30, hint="AutoDimer score (matches minus mismatches); 0 = off") }}
             {{ edits("settings.thorough_settings.mismatches", "Wildcards, up to", [("0", "off"), ("1", "1"), ("1 2", "2"), ("1 2 3", "3")], "Match the excluding set with this many wildcard positions. Each level from 1 up gets its own column") }}
@@ -742,12 +764,6 @@
             <button type="button" class="btn ghost small" data-action="oligon-tm-prefs" title="Copy oligo, salt and dNTP concentrations from Preferences">Use reaction conditions from Preferences</button>
           </div>
         </details>
-      </fieldset>
-      <fieldset class="card">
-        <legend>Ranking</legend>
-        <div class="grid">
-          {{ num("settings.rank.number", "Best oligos", "1", 1, max=100) }}
-        </div>
         <details class="advanced">
           <summary>Ranking columns</summary>
           <div class="grid">
@@ -782,17 +798,58 @@
           <span>Show</span>
           <select data-role="show">
             <option value="ranked">ranked</option>
-            <option value="best">best</option>
             <option value="all">all</option>
           </select>
         </label>
         <button type="button" class="btn ghost small" data-action="export-log">Log (TSV)</button>
-        <button type="button" class="btn ghost small" data-action="export-best">Best (TSV)</button>
+        <button type="button" class="btn ghost small" data-action="export-ranked">Ranked (TSV)</button>
         <button type="button" class="btn ghost small" data-action="export-fasta">Oligos (FASTA)</button>
         <button type="button" class="btn ghost small" data-action="export-probes">Probes (FASTA)</button>
       </div>
       <div class="table-wrap" data-role="table-wrap" hidden><table class="results-table oligon" data-role="table"></table></div>
       <div class="details oligon" data-role="details" hidden></div>
+    </section>
+  </section>
+
+  <!-- Oligo search: an oligo in a reference database, shown on each matching sequence -->
+  <section class="panel search" id="tab-search" data-mode="search" role="tabpanel" hidden>
+    <div class="inputs">
+      <form novalidate>
+        <fieldset class="card">
+          <legend>Search</legend>
+          <p class="help">Find the sequences of a reference database that hold an oligo, on either strand.</p>
+          <label class="field">
+            <span>Oligo (5′→3′)</span>
+            <input type="text" class="mono" data-path="oligo" spellcheck="false" autocomplete="off" placeholder="e.g. GGGATTAGATACCCTGGTAG">
+          </label>
+          <label class="field">
+            <span>Database</span>
+            <select data-path="database" data-role="database"></select>
+          </label>
+          <p class="help" data-role="database-help" hidden></p>
+          <label class="field" title="Only sequences whose header contains this text; separate several with commas">
+            <span>Headers containing</span>
+            <input type="text" data-path="patterns" data-type="list" spellcheck="false" autocomplete="off" placeholder="all sequences">
+          </label>
+          <div class="grid two">
+            {{ edits("max_edits", "Edits", [(0, "exact"), (1, "≤ 1"), (2, "≤ 2"), (3, "≤ 3"), (4, "≤ 4")], hint="Substitutions, insertions or deletions allowed") }}
+            {{ edits("strands", "Strand", [("both", "both"), ("+", "database sequence (+)"), ("-", "complementary strand (−)")], hint="+: the oligo as given is in the database sequence; −: its reverse complement is") }}
+          </div>
+          <div class="row">
+            <button type="submit" class="btn primary">Search</button>
+          </div>
+        </fieldset>
+      </form>
+      <section class="search-hits" aria-live="polite">
+        <h3>Matching sequences<span data-role="hit-count"></span></h3>
+        <div class="status" data-role="status"></div>
+        <p class="help" data-role="hit-summary">Search to list the sequences that hold the oligo.</p>
+        <div class="table-wrap" data-role="table-wrap" hidden><table class="results-table search-hits" data-role="table"></table></div>
+      </section>
+    </div>
+    <section class="results" aria-live="polite">
+      <div class="status" data-role="record-status"></div>
+      <div class="details search-record" data-role="record" hidden></div>
     </section>
   </section>
 
