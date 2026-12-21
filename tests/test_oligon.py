@@ -772,3 +772,30 @@ def test_parity_test_oligo(tmp_path: Path) -> None:
         counts = count_approximate(oligo, excluding, [1, 2])
         assert int(row["mismatch1_indel"]) == counts[1]
         assert int(row["mismatch2_indel"]) == counts[2]
+
+
+def test_oligo_hits() -> None:
+    from poet_primers.oligon import EditHits, Record, oligo_hits
+
+    target = [Record("t1 A;B;sp1", "AAACCCGGGTTT"), Record("t2 A;B;sp2", "TTTTTTTT")]
+    excluding = [
+        Record("e1 X;sp3", "AAACCCGGGTTT"),  # exact
+        Record("e2 X;sp3", "AAACCAGGGTTT"),  # 1 substitution
+        Record("e3", "AAACCCGGTTT"),  # 1 deletion
+        Record("e4", "AAACAAGGGTTT"),  # 2 substitutions
+        Record("e5", "GGGGGGGG"),
+    ]
+    hits = oligo_hits("cccggg", target, excluding, 2)
+    assert hits.target == 2 and hits.target_hits == ("t1 A;B;sp1",)
+    assert hits.target_missed == ("t2 A;B;sp2",)
+    assert hits.excluding == 5 and hits.max_edits == 2
+    assert hits.excluding_hits == (
+        EditHits(0, ("e1 X;sp3",)),
+        EditHits(1, ("e2 X;sp3", "e3")),
+        EditHits(2, ("e4",)),
+    )
+    assert [g.edits for g in oligo_hits("CCCGGG", target, excluding, 0).excluding_hits] == [0]
+    with pytest.raises(ValueError, match="no sequence"):
+        oligo_hits(" ", target, excluding)
+    with pytest.raises(ValueError, match="between 0"):
+        oligo_hits("ACGT", target, excluding, 9)

@@ -13,6 +13,7 @@ from ..oligon import (
     FastaSet,
     OligoNSettings,
     Record,
+    oligo_hits,
     oligon_design,
     parse_fasta,
     select_records,
@@ -49,6 +50,15 @@ class OligoNRequest:
 @dataclass(frozen=True)
 class TaxaRequest:
     source: OligoNSource = field(default_factory=OligoNSource)
+
+
+@dataclass(frozen=True)
+class HitsRequest:
+    """One oligo (target sense) against ``source``'s target and excluding sets."""
+
+    source: OligoNSource = field(default_factory=OligoNSource)
+    oligo: str = ""
+    max_edits: int = 2
 
 
 @dataclass(frozen=True)
@@ -195,6 +205,18 @@ def oligon_taxa() -> Response:
         target=target,
         excluding=excluding,
     )
+
+
+@api.post("/oligon/hits")
+def oligon_hits() -> Response:
+    """Target sequences an oligo binds, and excluding matches by number of edits."""
+    req = build(HitsRequest, _payload())
+    target, excluding, _ = _sets(req.source)
+    try:
+        hits = oligo_hits(req.oligo, target, excluding, req.max_edits)
+    except ValueError as exc:
+        raise ApiError(str(exc)) from exc
+    return jsonify(dump(hits))
 
 
 @api.post("/oligon")
