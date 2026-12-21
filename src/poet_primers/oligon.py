@@ -44,6 +44,7 @@ from typing import TypeAlias, TypeVar
 from . import oligon_access, oligon_thorough
 from .dimer import primer_dimer
 from .duplex import (
+    XIANG_NOTE,
     DnaParams,
     Hybrid,
     Params,
@@ -1070,6 +1071,8 @@ def oligon_design(
     warnings: list[str] = []
     if len(target) == 1:
         warnings.append("With only 1 target sequence, specificity values might be overestimated")
+    if s.tm.hybrid.is_hybrid and s.tm.rna_dna_params is RnaDnaParams.XIANG_2022:
+        warnings.append(XIANG_NOTE)
     target_seqs = tuple(r.seq for r in target)
     excluding_seqs = tuple(r.seq for r in excluding)
     if s.max_thorough < 1:

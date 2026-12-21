@@ -13,6 +13,11 @@ All notable changes to POET are listed here. Versions follow
   MELTING 5), with a warning that the model is untested against measured
   melting temperatures. G·T/G·T tandems keep their measured parameters; runs
   of three or more G·T pairs are now loops too.
+- RNA/DNA parameters of Xiang et al. (2022, bioRxiv preprint, not
+  peer-reviewed) in the Duplex Tm tab and OligoN-Design: Watson-Crick pairs
+  and all twelve single internal mismatches in RNA/DNA hybrids, 1 M NaCl.
+  Results computed with them carry a warning that the source is not
+  peer-reviewed.
 
 ## [2.5.0] - 2026-12-16
 

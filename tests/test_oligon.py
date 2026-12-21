@@ -420,6 +420,16 @@ def test_probe_tm_matches_duplex_tab() -> None:
         TmSettings(dmso_percent=50)
 
 
+def test_xiang_params_warn() -> None:
+    target, excluding = synthetic_sets(2)
+    tm = TmSettings(rna_dna_params=RnaDnaParams.XIANG_2022)
+    settings = OligoNSettings(test=TestSettings("0"), access=AccessSettings(""), tm=tm)
+    result = oligon_design(target, excluding, settings)
+    assert any("not been peer-reviewed" in w for w in result.warnings)
+    plain = OligoNSettings(test=TestSettings("0"), access=AccessSettings(""))
+    assert not any("peer-reviewed" in w for w in oligon_design(target, excluding, plain).warnings)
+
+
 def test_oligon_design_without_tests() -> None:
     target, excluding = synthetic_sets(2)
     result = oligon_design(
