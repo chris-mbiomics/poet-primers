@@ -3,6 +3,16 @@
 All notable changes to POET are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- RNA/DNA parameters of Xiang et al. (2022, bioRxiv preprint, not
+  peer-reviewed) in the Duplex Tm tab and OligoN-Design: Watson-Crick pairs
+  and all twelve single internal mismatches in RNA/DNA hybrids, 1 M NaCl.
+  Results computed with them carry a warning that the source is not
+  peer-reviewed.
+
 ## [2.5.0] - 2026-12-16
 
 ### Added

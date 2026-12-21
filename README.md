@@ -203,23 +203,23 @@ dangling positions past the oligo's 5' and 3' ends, `-` for no base.
 | DNA/DNA | SantaLucia (1998) unified (`DNA_NN3`, the default and the same as the rest of POET), SantaLucia & Hicks (2004), Sugimoto et al. (1996) or Breslauer et al. (1986) |
 | DNA/DNA mismatches | Allawi & SantaLucia (1997-98) and Peyret et al. (1999) internal mismatches (`DNA_IMM1`), SantaLucia & Peyret (2001) terminal mismatches (`DNA_TMM1`), Bommarito et al. (2000) dangling ends (`DNA_DE1`) |
 | RNA/RNA | Chen et al. (2012) (`RNA_NN3`, the default, the only one with G·U wobble pairs), Xia et al. (1998) or Freier et al. (1986); Turner & Mathews (2010) dangling ends (`RNA_DE1`) |
-| DNA/RNA, RNA/DNA | Sugimoto et al. (1995) (`R_DNA_NN1`), 1 M NaCl, or Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; both looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
+| DNA/RNA, RNA/DNA | Sugimoto et al. (1995) (`R_DNA_NN1`), 1 M NaCl; Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; or Xiang et al. (2022), 1 M NaCl, with single internal mismatches (a preprint, not peer-reviewed); all looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
 | Inosine in DNA/DNA | Watkins & SantaLucia (2005) (in `DNA_IMM1`): I·C, I·A, I·T and I·G, internal positions only |
 | Inosine in RNA/RNA | Wright et al. (2018): I·C only, including terminal positions |
 
 Biopython only returns Tm, so POET recovers ΔH and ΔS from two salt-free
 `Tm_NN` evaluations at different strand concentrations, then applies the salt
-correction itself. Two tables are not in Biopython and are passed to `Tm_NN`
-as custom tables: Banerjee et al. (its end-dependent initiation does not fit
-Biopython's table format and is added afterwards) and Wright et al.'s I·C
-pairs (with their terminal I·C term). Biopython applies the initiation terms
+correction itself. Three tables are not in Biopython and are passed to
+`Tm_NN` as custom tables: Banerjee et al. (its end-dependent initiation does
+not fit Biopython's table format and is added afterwards), Xiang et al. and
+Wright et al.'s I·C pairs (with their terminal I·C term). Biopython applies the initiation terms
 to the oligo's end bases even when they are mismatched or unpaired.
 
 Mismatch parameters cover single internal or terminal mismatches and one
 dangling base per end; adjacent mismatches have no parameters and are
 reported as such. RNA/RNA takes G·U wobbles (with Chen 2012), I·C pairs and
 dangling ends but no other mismatches; RNA/DNA hybrids take Watson-Crick
-pairs only.
+pairs only, except with Xiang et al. (below).
 
 Pick the RNA/DNA set under *RNA/DNA parameters*. Banerjee et al. measured
 their table near physiological salt, where it predicts their hybrids to
@@ -227,6 +227,21 @@ within about 1 °C while Sugimoto's 1 M table plus a salt correction is off by
 about 5 °C. The salt correction is applied relative to 100 mM, so Banerjee is
 best near that concentration and the tab warns when the Na⁺ equivalent is
 outside 50–200 mM.
+
+Xiang et al. (2022, [bioRxiv 10.1101/2022.11.25.517909](https://doi.org/10.1101/2022.11.25.517909))
+is the only openly published RNA/DNA set covering all twelve single internal
+mismatches (rG·dT, rU·dG, rA·dC, …); Watkins et al. (2011) published four of
+them, and the rest of their set is only in DNA Software's commercial tools.
+Xiang et al. measured 99 mismatched 11-mers in 1 M NaCl and fitted 113
+parameters (16 Watson-Crick pairs, 96 mismatch neighbours and one
+initiation term) together with the Watkins and Sugimoto data, so its
+mismatches are used only with its own Watson-Crick pairs, never added to
+Sugimoto or Banerjee. It is a preprint that has not been peer-reviewed, and
+a few of its mismatch ΔH/ΔS values are very large (up to −44 kcal/mol for one
+neighbour pair) with large errors, so Tm far from 37 °C is less certain than
+ΔG°37. The Duplex Tm tab and OligoN-Design show a warning whenever it is
+selected. It covers single internal mismatches only: terminal or adjacent
+mismatches, unpaired ends and dangling bases are rejected.
 
 Adjacent inosines and inosines in RNA/DNA hybrids have no parameters and are
 rejected. For DNA/DNA the table shows the result with every inosine facing

@@ -18,13 +18,17 @@ the oligo's ends unpaired, or continue one base past either oligo end
   from Turner & Mathews (2010) (``RNA_DE1``). I·C pairs come from Wright et
   al. (2018) Nucleic Acids Res. 46:12099, Table 3, passed to Biopython as
   an internal-mismatch table, plus Wright's terminal I·C term.
-* RNA/DNA: Sugimoto et al. (1995) (``R_DNA_NN1``, 1 M NaCl) or Banerjee et
+* RNA/DNA: Sugimoto et al. (1995) (``R_DNA_NN1``, 1 M NaCl), Banerjee et
   al. (2020) Nucleic Acids Res. 48:12042 with the 2021 ΔS correction
-  (49:10708), 100 mM NaCl, given to Biopython as a custom table; its
-  end-dependent initiation does not fit Biopython's table format and is
-  added afterwards. Both tables are asymmetric, so the RNA strand is always
-  passed as Biopython's ``seq``. Hybrids have no mismatch, dangling-end or
-  inosine parameters.
+  (49:10708), 100 mM NaCl, or Xiang et al. (2022) bioRxiv
+  10.1101/2022.11.25.517909 (1 M NaCl; a preprint, not peer-reviewed), the
+  last two given to Biopython as custom tables. Banerjee's end-dependent
+  initiation does not fit Biopython's table format and is added afterwards.
+  Xiang et al. fitted Watson-Crick pairs, single internal mismatches of all
+  twelve kinds and one initiation term together, so its mismatches are only
+  used with its own Watson-Crick pairs. The tables are asymmetric, so the RNA
+  strand is always passed as Biopython's ``seq``. Hybrids have no
+  terminal-mismatch, dangling-end or inosine parameters.
 
 ``Tm_NN`` only returns Tm, so ΔH and ΔS are recovered from two
 salt-free evaluations at different strand concentrations (Tm⁻¹ is linear
@@ -132,6 +136,7 @@ class RnaDnaParams(enum.Enum):
 
     SUGIMOTO_1995 = "sugimoto1995"  # R_DNA_NN1, 1 M NaCl
     BANERJEE_2020 = "banerjee2020"  # custom table, 100 mM NaCl
+    XIANG_2022 = "xiang2022"  # custom table with internal mismatches, 1 M NaCl (preprint)
 
 
 Params = DnaParams | RnaParams | RnaDnaParams
@@ -146,6 +151,7 @@ PARAM_LABELS: Mapping[Params, str] = {
     RnaParams.FREIER_1986: "Freier 1986",
     RnaDnaParams.SUGIMOTO_1995: "Sugimoto 1995",
     RnaDnaParams.BANERJEE_2020: "Banerjee 2020",
+    RnaDnaParams.XIANG_2022: "Xiang 2022",
 }
 
 Table = dict[str, tuple[float, float]]
@@ -202,6 +208,70 @@ _BANERJEE_TABLE: Table = {
         (0.0, 0.0),
     ),
     **_biopython_keys(RNA_DNA_100MM),
+}
+
+# Xiang et al. (2022) Table 1, 1 M NaCl. Keys are 5'-RNA-3'/3'-DNA-5' (the
+# paper's rXY/dX'Y'); ΔH in kcal/mol, ΔS in cal/(K mol). The Watson-Crick
+# pairs, the mismatches and the initiation were fitted together and belong
+# together.
+RNA_DNA_XIANG_NN = _pairs("""
+    AA/TT -6.62 -18.5      AU/TA -6.37 -17.7      AG/TC -8.3 -21.8       AC/TG -9.79 -25.8
+    UA/AT -9.89 -30        UU/AA -5.33 -16.1      UG/AC -5.33 -12.7      UC/AG -9.29 -26.1
+    GA/CT -10.78 -29.3     GU/CA -9.26 -25        GG/CC -9.03 -20.9      GC/CG -14.06 -37.2
+    CA/GT -7.15 -18.7      CU/GA -4.79 -12.2      CG/GC -8.53 -22.1      CC/GG -5.28 -11
+""")
+RNA_DNA_XIANG_INIT = (-3.11, -18.8)
+# Single internal mismatches, eight neighbour pairs for each of the twelve kinds.
+RNA_DNA_XIANG_MISMATCH = _pairs("""
+    AA/TA -1.61 -7.9       UA/AA -1.12 -8.1       GA/CA -4.63 -16        CA/GA 5.28 15
+    AA/AT -4.55 -19.9      AU/AA 7.81 21.4        AG/AC -5.65 -18.2      AC/AG 0.32 -0.4
+    AU/TT -4.88 -17.3      UU/AT -2.14 -10.8      GU/CT -18.92 -59.9     CU/GT 3.82 10
+    UA/TT -6.07 -23        UU/TA -8.55 -29        UG/TC -7.73 -25.3      UC/TG 0.22 -0.6
+    AC/TC -3.82 -17.3      UC/AC 0.38 -3.2        GC/CC -7.12 -24.7      CC/GC 12.97 38.2
+    CA/CT 0.93 -2.6        CU/CA -0.48 -6.7       CG/CC -3.98 -14.5      CC/CG 5.93 16.7
+    AG/TG 2.09 5.6         UG/AG -0.24 -3.9       GG/CG -14.8 -44        CG/GG -7.05 -23.4
+    GA/GT -2.53 -9.9       GU/GA -4.53 -17.3      GG/GC -6.65 -19.9      GC/GG -6.28 -18.5
+    AA/TC -20.65 -68       UA/AC -14.76 -51       GA/CC -22.53 -70.2     CA/GC 7.35 21.8
+    AA/CT -15.15 -51.9     AU/CA -3.26 -13.3      AG/CC -7.61 -24.7      AC/CG -24.56 -77.5
+    AU/TC -16.24 -55.1     UU/AC -14.47 -50.9     GU/CC -9.38 -30.4      CU/GC -10.98 -37
+    UA/CT -36.89 -121.8    UU/CA -3.02 -13.6      UG/CC 2.71 7.2         UC/CG -13.87 -45.1
+    AC/TA -43.71 -143.8    UC/AA -1.59 -9.1       GC/CA -11.61 -35.8     CC/GA 14.68 44.4
+    CA/AT 10.81 32.5       CU/AA -8.74 -33.4      CG/AC -23.23 -74.4     CC/AG -21.06 -69.1
+    AG/TA -18.41 -57.2     UG/AA -21.91 -75       GG/CA -19.81 -61.3     CG/GA 13.57 42
+    GA/AT -10.21 -34.8     GU/AA -15.42 -52.8     GG/AC -18.45 -56.8     GC/AG -2.47 -7.2
+    AA/TG -4.98 -17.2      UA/AG -5.62 -21.5      GA/CG -11.9 -35.9      CA/GG -2.41 -9
+    AA/GT -11.51 -40.4     AU/GA -10.09 -34.7     AG/GC 5.96 19.1        AC/GG -9.27 -27.5
+    AU/TG -23.12 -72.5     UU/AG -16.95 -57.5     GU/CG -8.48 -23.9      CU/GG -10.81 -34.7
+    UA/GT -37.68 -121.9    UU/GA -3.4 -13.6       UG/GC 1.2 5.1          UC/GG -19.49 -58.2
+    AC/TT -35.97 -119.1    UC/AT 2.57 5           GC/CT -22.86 -73.8     CC/GT -6.62 -24.2
+    CA/TT -1.9 -9.2        CU/TA -20.17 -71.1     CG/TC -31.77 -102.6    CC/TG -9.05 -29.1
+    AG/TT -12.56 -38.1     UG/AT -8.74 -27.6      GG/CT -11.2 -30.9      CG/GT -10.72 -31.2
+    GA/TT -18.5 -58        GU/TA -10.27 -31.7     GG/TC -6.91 -18.7      GC/TG -7.53 -19.5
+""")
+
+#: Shown whenever Xiang et al. (2022) is used.
+XIANG_NOTE = (
+    "Xiang et al. 2022 is a preprint (bioRxiv 10.1101/2022.11.25.517909) that has not been "
+    "peer-reviewed; treat its RNA/DNA parameters, and its mismatch values in particular, "
+    "with caution"
+)
+
+_XIANG_TABLE: Table = {
+    **dict.fromkeys(
+        ("init_A/T", "init_G/C", "init_oneG/C", "init_allA/T", "init_5T/A", "sym"), (0.0, 0.0)
+    ),
+    "init": RNA_DNA_XIANG_INIT,
+    **{k.replace("U", "T"): v for k, v in RNA_DNA_XIANG_NN.items()},
+}
+# Biopython also tries a step read from the other strand; with the RNA strand
+# always on top, a single internal mismatch is found as written.
+_XIANG_MISMATCH_TABLE: Table = {k.replace("U", "T"): v for k, v in RNA_DNA_XIANG_MISMATCH.items()}
+
+#: Watson-Crick and internal-mismatch tables for each RNA/DNA parameter set.
+_HYBRID_TABLES: Mapping[RnaDnaParams, tuple[Table, Table]] = {
+    RnaDnaParams.SUGIMOTO_1995: (MeltingTemp.R_DNA_NN1, _NO_TABLE),
+    RnaDnaParams.BANERJEE_2020: (_BANERJEE_TABLE, _NO_TABLE),
+    RnaDnaParams.XIANG_2022: (_XIANG_TABLE, _XIANG_MISMATCH_TABLE),
 }
 
 # Wright et al. (2018) Table 3: inosine (top strand) facing C in RNA. "IG/CC"
@@ -477,9 +547,10 @@ def _biopython_args(oligo: str, target: str, hybrid: Hybrid, params: Params) -> 
             "de_table": MeltingTemp.RNA_DE1,
         }
     else:
-        nn = _BANERJEE_TABLE if params is RnaDnaParams.BANERJEE_2020 else MeltingTemp.R_DNA_NN1
-        tables = {"nn_table": nn, "tmm_table": _NO_TABLE, "imm_table": _NO_TABLE}
-        tables["de_table"] = _NO_TABLE  # mismatches and dangling ends are rejected earlier
+        assert isinstance(params, RnaDnaParams)
+        nn, imm = _HYBRID_TABLES[params]
+        # Terminal mismatches and dangling ends are rejected earlier.
+        tables = {"nn_table": nn, "tmm_table": _NO_TABLE, "imm_table": imm, "de_table": _NO_TABLE}
     return _Biopython(
         seq.strip("."),
         c_seq.strip("."),
@@ -521,7 +592,6 @@ def _tm_nn(args: _Biopython, hybrid: Hybrid, params: Params, molar: float, sym: 
 
 
 def _missing_parameters(key: str, hybrid: Hybrid, params: Params) -> str:
-    # Hybrids never get here (only Watson-Crick pairs are let through).
     rna = hybrid is Hybrid.RNA_RNA
     top, bottom = (_chemistry(x, rna).replace(".", "·") for x in key.split("/"))
     pair = f"5′-{top}-3′ / 3′-{bottom}-5′"  # noqa: RUF001
@@ -530,8 +600,43 @@ def _missing_parameters(key: str, hybrid: Hybrid, params: Params) -> str:
         "mismatches and one dangling base per end, not adjacent mismatches",
         Hybrid.RNA_RNA: "RNA/RNA parameters cover Watson-Crick pairs, I·C pairs, dangling "
         "ends and, with Chen 2012, G·U wobble pairs",
-    }.get(hybrid, "RNA/DNA hybrid parameters only cover Watson-Crick pairs")
+    }.get(hybrid, _hybrid_hint(params))
     return f"No {PARAM_LABELS[params]} parameters for {pair}: {hint}"
+
+
+def _hybrid_hint(params: Params) -> str:
+    if params is RnaDnaParams.XIANG_2022:
+        return (
+            "Xiang 2022 covers Watson-Crick pairs and single internal mismatches, not "
+            "adjacent or terminal mismatches, unpaired ends or dangling bases"
+        )
+    return f"{PARAM_LABELS[params]} only covers Watson-Crick pairs"
+
+
+def _check_hybrid_site(target: str, pairs: Sequence[PairKind], params: Params) -> None:
+    """Reject binding-site features the RNA/DNA parameters do not cover."""
+    ends = [c for c in (0, len(target) - 1) if target[c] != GAP]
+    unpaired = [i + 1 for i, kind in enumerate(pairs) if kind is PairKind.UNPAIRED]
+    mismatched = [i for i, kind in enumerate(pairs) if kind is PairKind.MISMATCH]
+    if params is not RnaDnaParams.XIANG_2022:
+        if ends or unpaired or mismatched:
+            raise BindingSiteError(
+                f"{_hybrid_hint(params)}: no mismatches, unpaired ends or dangling bases",
+                ends + unpaired + [i + 1 for i in mismatched],
+            )
+        return
+    if ends or unpaired:
+        raise BindingSiteError(f"{_hybrid_hint(params)}", ends + unpaired)
+    terminal = [i + 1 for i in mismatched if i in (0, len(pairs) - 1)]
+    if terminal:
+        raise BindingSiteError(
+            "Xiang 2022 has no terminal mismatch parameters: only internal mismatches", terminal
+        )
+    adjacent = {c for i in mismatched if i + 1 in mismatched for c in (i + 1, i + 2)}
+    if adjacent:
+        raise BindingSiteError(
+            "Xiang 2022 only covers single mismatches, not adjacent ones", sorted(adjacent)
+        )
 
 
 def duplex_thermo(
@@ -550,14 +655,8 @@ def duplex_thermo(
     _check_params(hybrid, params)
     target = parse_target(target, oligo, hybrid)
     pairs = classify_pairs(oligo, target, hybrid)
-    if hybrid.is_hybrid and (target[0] + target[-1] != GAP * 2 or set(pairs) != {PairKind.MATCH}):
-        bad = [i + 1 for i, kind in enumerate(pairs) if kind is not PairKind.MATCH]
-        bad += [c for c in (0, len(target) - 1) if target[c] != GAP]
-        raise BindingSiteError(
-            "RNA/DNA hybrid parameters only cover Watson-Crick pairs: no mismatches, "
-            "unpaired ends or dangling bases",
-            bad,
-        )
+    if hybrid.is_hybrid:
+        _check_hybrid_site(target, pairs, params)
     sym = target == GAP + complement_strand(oligo, hybrid) + GAP and is_self_complementary(
         oligo, hybrid
     )
@@ -730,7 +829,9 @@ def analyse_duplex(
             f"{conditions.sodium_equivalent * 1000:.0f} mM Na+ equivalent the salt "
             "correction extrapolates them"
         )
-    if PairKind.MISMATCH in pairs and hybrid is Hybrid.DNA_DNA:
+    if params is RnaDnaParams.XIANG_2022:
+        notes.append(XIANG_NOTE)
+    if PairKind.MISMATCH in pairs:
         notes.append(
             "Mismatch parameters are single-pair corrections; predictions for "
             "mismatched duplexes are less accurate than for perfect ones"
