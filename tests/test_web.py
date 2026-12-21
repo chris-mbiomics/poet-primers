@@ -256,9 +256,14 @@ def test_duplex_binding_site(client: FlaskClient) -> None:
     assert data["thermo"]["tm"] < data["perfect"]["tm"]
     assert len(data["perfect_curve"]) == len(data["curve"])
 
-    # Adjacent mismatches: the error names the target columns involved.
+    # Adjacent internal mismatches are an internal loop, with a warning.
     status, data = post(client, "/duplex", {"sequence": "ACGTACGT", "target": "TGCTAGCA"})
-    assert status == 400 and data["columns"] == [4, 5]
+    assert status == 200 and data["mismatches"] == 2
+    assert "internal loop" in data["notes"][-1]
+
+    # Adjacent mismatches at an end: the error names the target columns involved.
+    status, data = post(client, "/duplex", {"sequence": "ACGTACGT", "target": "CACATGCA"})
+    assert status == 400 and data["columns"] == [1, 2]
 
 
 @pytest.mark.parametrize(
@@ -271,7 +276,7 @@ def test_duplex_binding_site(client: FlaskClient) -> None:
         ({"sequence": "ACGTIA", "opposite": "N"}, "Inosine can face"),
         ({"sequence": "ACGT", "conditions": {"oligo_nm": 0}}, "concentration"),
         ({"sequence": "ACGT", "target": "TG"}, "needs 4 bases"),
-        ({"sequence": "ACGTACGT", "target": "TGCTAGCA"}, "No SantaLucia 1998 parameters"),
+        ({"sequence": "ACGIACGT", "target": "TGCCCGCA"}, "No SantaLucia 1998 parameters"),
         ({"sequence": "ACGU", "dna_params": "chen2012"}, "invalid value"),
     ],
 )

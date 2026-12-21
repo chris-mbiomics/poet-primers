@@ -19,6 +19,7 @@ from poet_primers.duplex import (
     analyse_duplex,
     complement_strand,
     duplex_thermo,
+    internal_loop_dg37,
     is_self_complementary,
     normalise,
     parse_target,
@@ -65,6 +66,7 @@ def test_dna_dna_matches_thermo(salt: SaltCorrection) -> None:
         ("-TACGCATGCTATCGTACG-", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 7),  # internal mismatch
         ("ATACGCATGCAATCGTACGC", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 5),  # dangling ends
         ("-AACGCATGCAATCGTACG-", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 5),  # terminal mismatch
+        ("-TGTGCATGCAATCGTACG-", Hybrid.DNA_DNA, DnaParams.SANTALUCIA_1998, 7),  # T·G/G·T tandem
         ("", Hybrid.RNA_RNA, RnaParams.XIA_1998, 5),
         ("-UACGCAUGCAAUCGUACG-", Hybrid.RNA_RNA, RnaParams.CHEN_2012, 7),
     ],
@@ -134,7 +136,7 @@ def test_short_target_is_padded() -> None:
         ("-" * 17 + "G", "At least 2"),
         ("G--CGCATGCAATCGTACG-", "dangling target base needs"),
         ("-TACGCATGCNATCGTACG-", "Not a target base"),
-        ("-TACGCATGCTTTCGTACG-", "not adjacent mismatches"),  # two adjacent mismatches
+        ("-CCCGCATGCAATCGTACG-", "only between two Watson-Crick pairs"),  # tandem at an end
     ],
 )
 def test_bad_binding_site(target: str, message: str) -> None:
@@ -143,14 +145,66 @@ def test_bad_binding_site(target: str, message: str) -> None:
 
 
 def test_binding_site_error_names_columns() -> None:
-    # Adjacent G·T and T·T mismatches at oligo positions 10 and 11 (columns 10, 11).
+    # Adjacent A·C and T·C mismatches at the oligo's 5' end (columns 1, 2).
     with pytest.raises(BindingSiteError) as info:
-        analyse_duplex(SEQ, target=site(SEQ, p10="T", p11="T"))
-    assert info.value.columns == (10, 11)
+        analyse_duplex(SEQ, target=site(SEQ, p1="C", p2="C"))
+    assert info.value.columns == (1, 2)
     rna = "GGUCGCAAGUCC"
     with pytest.raises(BindingSiteError) as info:
         analyse_duplex(rna, Hybrid.RNA_DNA, target=site(rna, Hybrid.RNA_DNA, p0="A", p3="C"))
     assert info.value.columns == (0, 3)
+
+
+def _step(top: str, bottom: str) -> tuple[float, float]:
+    """Nearest-neighbour step as Tm_NN looks it up (mismatch table first)."""
+    key = f"{top}/{bottom}"
+    for table in (MeltingTemp.DNA_IMM1, MeltingTemp.DNA_NN3):
+        for k in (key, key[::-1]):
+            if k in table:
+                return table[k]
+    raise KeyError(key)
+
+
+@pytest.mark.parametrize(
+    ("oligo", "changes", "loop"),
+    [
+        (SEQ, {"p10": "T", "p11": "T"}, (9, 10)),  # T·T, T·T: no tandem parameters
+        (SEQ, {"p9": "T", "p10": "T", "p11": "T"}, (8, 10)),  # three mismatches
+        ("ACGATGGGACTGCA", {"p6": "T", "p7": "T", "p8": "T"}, (5, 7)),  # G·T run, steps measured
+    ],
+)
+def test_internal_loop(oligo: str, changes: dict[str, str], loop: tuple[int, int]) -> None:
+    # At 1 M Na+ the salt term vanishes, so the change from the perfect duplex is
+    # the closing single-mismatch steps and loop initiation minus the replaced steps.
+    first, last = loop
+    target = site(oligo, **changes)
+    perfect = site(oligo)
+    data = analyse_duplex(oligo, conditions=ONE_MOLAR, target=target)
+    assert data.perfect is not None
+    loop_steps = (first - 1, last)  # closing pair -> first mismatch, last mismatch -> closing pair
+    dh = sum(_step(oligo[i : i + 2], target[i + 1 : i + 3])[0] for i in loop_steps)
+    ds = sum(_step(oligo[i : i + 2], target[i + 1 : i + 3])[1] for i in loop_steps)
+    ds -= 1000 * internal_loop_dg37(2 * (last - first + 1)) / 310.15
+    for i in range(first - 1, last + 1):
+        dh -= _step(oligo[i : i + 2], perfect[i + 1 : i + 3])[0]
+        ds -= _step(oligo[i : i + 2], perfect[i + 1 : i + 3])[1]
+    assert data.thermo.dh - data.perfect.dh == pytest.approx(dh)
+    assert data.thermo.ds - data.perfect.ds == pytest.approx(ds)
+    assert f"Positions {first + 1}–{last + 1}: adjacent mismatches" in data.notes[1]  # noqa: RUF001
+    assert "rough estimate" in data.notes[1]
+
+
+def test_measured_tandem_is_not_a_loop() -> None:
+    data = analyse_duplex(SEQ, target=site(SEQ, p2="G", p3="T"))  # T·G then G·T
+    assert data.mismatches == 2
+    assert not any("internal loop" in note for note in data.notes)
+
+
+def test_internal_loop_initiation() -> None:
+    assert internal_loop_dg37(4) == 3.6
+    assert internal_loop_dg37(6) == 4.4
+    assert 5.9 < internal_loop_dg37(22) < 6.3  # extrapolated from 20
+    assert internal_loop_dg37(40) > 6.6  # past the table
 
 
 def test_rna_wobble_and_mismatches() -> None:
