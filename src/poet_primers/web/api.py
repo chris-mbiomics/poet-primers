@@ -55,7 +55,9 @@ from ..duplex import (
     RnaDnaParams,
     RnaParams,
     analyse_duplex,
+    normalise,
 )
+from ..duplex_align import align_binding_strand
 from ..exons import AlignmentError, map_exons
 from ..features import CpGSettings, Region, find_cpg_islands, find_orf, highlight_regions
 from ..oligon import OligoNSettings
@@ -197,6 +199,7 @@ class DuplexRequest:
     sequence: str = ""
     hybrid: Hybrid = Hybrid.DNA_DNA
     target: str = ""  # binding site 3'→5'; empty for the perfect complement
+    binding_strand: str = ""  # target strand 5'→3', aligned to the oligo; or ``target``
     opposite: str = "C"
     dmso_percent: float = 0.0
     dna_params: DnaParams = DnaParams.SANTALUCIA_1998
@@ -434,6 +437,14 @@ def duplex() -> Response:
     """Tm of an oligo on a DNA or RNA target, with inosine pairs."""
     req = build(DuplexRequest, _payload())
     try:
+        target = req.target
+        if req.binding_strand.strip():
+            if target:
+                raise ValueError("Give either a binding site or a binding strand, not both")
+            oligo = normalise(req.sequence, req.hybrid)
+            target = align_binding_strand(
+                oligo, req.binding_strand, req.hybrid, req.conditions, req.dmso_percent, req.params
+            )
         analysis = analyse_duplex(
             req.sequence,
             req.hybrid,
@@ -441,11 +452,13 @@ def duplex() -> Response:
             req.opposite,
             req.dmso_percent,
             req.params,
-            req.target,
+            target,
         )
     except BindingSiteError as exc:
         # The editor highlights the offending target positions.
-        raise ApiError(str(exc), columns=list(exc.columns)) from exc
+        raise ApiError(
+            str(exc), columns=list(exc.columns), insertions=list(exc.insertions)
+        ) from exc
     except ValueError as exc:
         raise ApiError(str(exc)) from exc
     return jsonify(dump(analysis))

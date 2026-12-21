@@ -12,6 +12,7 @@ from poet_primers.duplex import (
     RNA_DNA_XIANG_MISMATCH,
     RNA_DNA_XIANG_NN,
     RNA_INOSINE_NN,
+    TANAKA_BULGE,
     XIANG_NOTE,
     BindingSiteError,
     DnaParams,
@@ -20,6 +21,7 @@ from poet_primers.duplex import (
     RnaDnaParams,
     RnaParams,
     analyse_duplex,
+    bulge_dg37,
     complement_strand,
     duplex_thermo,
     internal_loop_dg37,
@@ -136,7 +138,8 @@ def test_short_target_is_padded() -> None:
     ("target", "message"),
     [
         ("ACGT", "needs 18 bases"),
-        ("-TACGCATG-AATCGTACG-", "Bulges"),
+        ("-aTACGCATGCAATCGTACG-", "inside the duplex"),  # before the 5' end
+        ("-TACGCATGCAATCGTACGa-", "inside the duplex"),  # past the 3' end
         ("-" * 17 + "G", "At least 2"),
         ("G--CGCATGCAATCGTACG-", "dangling target base needs"),
         ("-TACGCATGCNATCGTACG-", "Not a target base"),
@@ -512,3 +515,83 @@ def test_dmso_and_curve() -> None:
         assert fractions == sorted(fractions, reverse=True)
         point = min(data.curve, key=lambda p: abs(p.t - data.thermo.tm))
         assert point.fraction == pytest.approx(0.5, abs=0.05)
+
+
+def _bulge_change(oligo: str, target: str) -> tuple[float, float]:
+    """ΔH and ΔS of a binding site minus those of the perfect duplex (1 M Na+)."""
+    data = analyse_duplex(oligo, conditions=ONE_MOLAR, target=target)
+    assert data.perfect is not None
+    return data.thermo.dh - data.perfect.dh, data.thermo.ds - data.perfect.ds
+
+
+def _perfect_steps(oligo: str, first: int, last: int) -> tuple[float, float]:
+    """Sum of the perfect duplex's stacks from oligo position ``first`` to ``last``."""
+    perfect = site(oligo)
+    steps = [_step(oligo[i : i + 2], perfect[i + 1 : i + 3]) for i in range(first, last)]
+    return sum(h for h, _ in steps), sum(s for _, s in steps)
+
+
+def test_single_oligo_bulge_is_tanaka() -> None:
+    # G9 bulged: the C8·G and T10·A stacks become Tanaka's CGT bulge.
+    target = site(SEQ, p9="-")
+    data = analyse_duplex(SEQ, conditions=ONE_MOLAR, target=target)
+    assert data.pairs[8] is PairKind.BULGE and data.mismatches == 0
+    assert [(b.strand, b.bases, b.left, b.right) for b in data.bulges] == [("oligo", "G", 7, 9)]
+    dh, ds = _bulge_change(SEQ, target)
+    h, s = _perfect_steps(SEQ, 7, 9)
+    assert dh == pytest.approx(TANAKA_BULGE["CGT"][0] - h)
+    assert ds == pytest.approx(TANAKA_BULGE["CGT"][1] - s)
+    assert "Tanaka" in data.notes[0]
+
+
+def test_long_oligo_bulge() -> None:
+    # G9 and T10 bulged between C8·G and T11·A: initiation plus one A·T penalty.
+    target = site(SEQ, p9="-", p10="-")
+    dh, ds = _bulge_change(SEQ, target)
+    h, s = _perfect_steps(SEQ, 7, 10)
+    at_h, at_s = MeltingTemp.DNA_NN3["init_A/T"]
+    assert dh == pytest.approx(at_h - h)
+    assert ds == pytest.approx(at_s - 1000 * bulge_dg37(2) / 310.15 - s)
+    data = analyse_duplex(SEQ, target=target)
+    assert "rough estimate" in data.notes[-1]
+
+
+def test_target_bulges() -> None:
+    perfect = site(SEQ)
+    # An extra A between C8 (facing G) and G9 (facing C): 5'-C A G-3' on the target strand.
+    one = perfect[:9] + "a" + perfect[9:]
+    data = analyse_duplex(SEQ, conditions=ONE_MOLAR, target=one)
+    assert data.site == one and data.target == perfect
+    assert [(x.after, x.bases) for x in data.insertions] == [(7, "A")]
+    assert [(b.strand, b.bases) for b in data.bulges] == [("target", "A")]
+    dh, ds = _bulge_change(SEQ, one)
+    h, s = _perfect_steps(SEQ, 7, 8)
+    assert dh == pytest.approx(TANAKA_BULGE["CAG"][0] - h)
+    assert ds == pytest.approx(TANAKA_BULGE["CAG"][1] - s)
+    three = perfect[:9] + "act" + perfect[9:]  # C8·G and G9·C close it: no A·T penalty
+    dh, ds = _bulge_change(SEQ, three)
+    assert dh == pytest.approx(-h)
+    assert ds == pytest.approx(-1000 * bulge_dg37(3) / 310.15 - s)
+
+
+def test_bulge_needs_watson_crick_neighbours() -> None:
+    with pytest.raises(BindingSiteError, match="Watson-Crick pair on each side") as info:
+        analyse_duplex(SEQ, target=site(SEQ, p8="T", p9="-"))  # mismatch next to the bulge
+    assert info.value.columns == (8, 9, 10)
+    perfect = site(SEQ)
+    with pytest.raises(BindingSiteError, match="internal loop") as info:
+        analyse_duplex(SEQ, target=perfect[:9] + "-a" + perfect[10:])  # both strands unpaired
+    assert info.value.insertions == (8,)
+    rna = "GGUCGCAAGUCC"
+    with pytest.raises(BindingSiteError, match="only covered for DNA/DNA"):
+        analyse_duplex(rna, Hybrid.RNA_RNA, target=site(rna, Hybrid.RNA_RNA, p5="-"))
+
+
+def test_lower_case_site_is_upper_case() -> None:
+    target = site(SEQ, p9="T")
+    assert parse_target(target.lower(), SEQ, Hybrid.DNA_DNA) == target
+
+
+def test_bulge_initiation() -> None:
+    assert bulge_dg37(1) == 4.0 and bulge_dg37(3) == 3.1
+    assert 5.3 < bulge_dg37(22) < 5.6  # extrapolated from 20

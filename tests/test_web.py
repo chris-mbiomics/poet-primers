@@ -272,6 +272,27 @@ def test_duplex_binding_site(client: FlaskClient) -> None:
     assert status == 400 and data["columns"] == [1, 2]
 
 
+def test_duplex_binding_strand(client: FlaskClient) -> None:
+    # An extra A in the binding strand: aligned as a bulge in the target.
+    oligo = "ATGCGTACGTTAGCATGC"
+    body = {"sequence": oligo, "binding_strand": "GCATGCTAAACGTACGCAT"}
+    status, data = post(client, "/duplex", body)
+    assert status == 200
+    assert data["site"] == "-TACGCATGCAaATCGTACG-"
+    assert data["insertions"] == [{"after": 9, "bases": "A"}]
+    assert data["bulges"][0]["strand"] == "target"
+    assert data["target"] == data["complement"]
+    # The site it returns gives the same result.
+    status, again = post(client, "/duplex", {"sequence": oligo, "target": data["site"]})
+    assert status == 200 and again["thermo"] == data["thermo"]
+    # A bulge next to a mismatch: the error names the columns and the extra bases.
+    status, data = post(client, "/duplex", {"sequence": oligo, "target": "-TACGCATGCTaATCGTACG-"})
+    assert status == 400 and data["columns"] == [10, 11] and data["insertions"] == [9]
+    body = {"sequence": oligo, "binding_strand": "GCAT", "target": "-" * 20}
+    status, data = post(client, "/duplex", body)
+    assert status == 400 and "either a binding site or a binding strand" in data["error"]
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [

@@ -190,18 +190,39 @@ Pick each strand's chemistry with the **DNA**/**RNA** toggles; DNA is drawn
 in blue with a solid backbone, RNA in amber with a beaded one, in the form
 and in the results. T and U are read according to the oligo's chemistry.
 
-The **binding site** starts as the perfect complement. Click a target base
-to change it: introduce a mismatch (or a G·U wobble in RNA/RNA), leave the
-oligo's ends unpaired, or add a dangling target base past either end. Bulges
-are not supported. With a modified site the Tm tile shows the change against
-the perfect match, and the melting curve overlays both. In the API, send the
-site as `target`, read 3'→5': one base per oligo base, or two more for the
-dangling positions past the oligo's 5' and 3' ends, `-` for no base.
+The **binding strand** (5'→3', folded away under the oligo) starts as the
+oligo's reverse complement and follows the oligo as you type it; its line
+says whether it is the reverse complement, edited, or aligned. Edit it, or
+paste a longer target, and the
+oligo is aligned to it before the Tm is calculated: the alignment is the most
+stable duplex under the same model (stacks, mismatches, internal loops and,
+in DNA/DNA, bulges in either strand), found by dynamic programming at 1 M
+Na⁺ with loops and bulges of up to 6 bases and no single pair standing
+alone between two of them, then extended over further Watson-Crick pairs and
+given whichever terminal mismatch or dangling base at each end is most
+stable at the tab's conditions. *Reset* sets it back.
+
+The **binding site** shows that alignment, or the perfect complement. Click a
+target base to change it: introduce a mismatch (or a G·U wobble in RNA/RNA),
+leave an oligo base unpaired (inside the duplex that is a bulge; at an end
+the duplex gets shorter), or add a dangling target base past either end.
+Extra target bases (a bulge in the target) come from the binding strand;
+click one to change or remove it. Changes in the binding site are written
+back to the binding strand. With a modified site the Tm tile shows the change
+against the perfect match, and the melting curve overlays both. In the API,
+send either `binding_strand` (5'→3', aligned as above) or the site as
+`target`, read 3'→5': one base per oligo base, or two more for the dangling
+positions past the oligo's 5' and 3' ends, `-` for no base, and extra target
+bases in lower case between the two oligo bases they sit between (a site in
+lower case only is read as upper case). Responses carry the site in that
+form as `site`, the layout without extra bases as `target`, the extra bases
+as `insertions` and the `bulges`.
 
 | Duplex | Parameters (Biopython table) |
 | --- | --- |
 | DNA/DNA | SantaLucia (1998) unified (`DNA_NN3`, the default and the same as the rest of POET), SantaLucia & Hicks (2004), Sugimoto et al. (1996) or Breslauer et al. (1986) |
 | DNA/DNA mismatches | Allawi & SantaLucia (1997-98) and Peyret et al. (1999) internal mismatches (`DNA_IMM1`), SantaLucia & Peyret (2001) terminal mismatches (`DNA_TMM1`), Bommarito et al. (2000) dangling ends (`DNA_DE1`); other adjacent mismatches as SantaLucia & Hicks (2004) internal loops |
+| DNA/DNA bulges | Tanaka et al. (2004) single-base bulges (all 64, as in MELTING 5); SantaLucia & Hicks (2004) for two or more bases |
 | RNA/RNA | Chen et al. (2012) (`RNA_NN3`, the default, the only one with G·U wobble pairs), Xia et al. (1998) or Freier et al. (1986); Turner & Mathews (2010) dangling ends (`RNA_DE1`) |
 | DNA/RNA, RNA/DNA | Sugimoto et al. (1995) (`R_DNA_NN1`), 1 M NaCl; Banerjee et al. (2020) with its 2021 ΔS correction, 100 mM NaCl; or Xiang et al. (2022), 1 M NaCl, with single internal mismatches (a preprint, not peer-reviewed); all looked up on the RNA strand (a DNA oligo on RNA is not the same duplex as the same sequence in RNA on DNA) |
 | Inosine in DNA/DNA | Watkins & SantaLucia (2005) (in `DNA_IMM1`): I·C, I·A, I·T and I·G, internal positions only |
@@ -229,6 +250,20 @@ left out, so a run of three or more G·T pairs is also a loop. The model has
 not been tested against measured melting temperatures, and the tab says so
 whenever it is used. Adjacent mismatches at a duplex end (or next to an
 inosine) are rejected; mark them unpaired instead.
+
+Bulges (unpaired bases of either strand inside a DNA/DNA duplex) need a
+Watson-Crick pair on each side; unpaired bases of both strands facing each
+other (an asymmetric internal loop) are rejected. Biopython is given the
+duplex without the bulged bases, so the closing pairs stack on each other;
+that stack is then replaced. A single-base bulge takes Tanaka et al.'s
+(2004, Biochemistry 43:7143) measured ΔH and ΔS for the bulged base with its
+two closing pairs, which stand for the whole region. A longer bulge follows
+SantaLucia & Hicks (2004): initiation ΔG°37 by size (2.9 kcal/mol for two
+bases, all entropy, extrapolated as for loops) plus the terminal A·T penalty
+of the parameter set for each A·T closing pair, with no stacking across it.
+(MELTING 5's code for this adds the penalty's entropy to the enthalpy; POET
+adds its ΔH and ΔS separately.) The tab warns about bulges: single ones as
+less accurate, longer ones as an untested model.
 
 RNA/RNA takes G·U wobbles (with Chen 2012), I·C pairs and dangling ends but
 no other mismatches; RNA/DNA hybrids take Watson-Crick pairs only, except

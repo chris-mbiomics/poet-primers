@@ -470,6 +470,17 @@ button.dx-base:focus-visible { outline: 2px solid var(--accent); outline-offset:
 }
 .dx-base.slot:hover { border-color: var(--accent); color: var(--accent); }
 .dx-base.dangle { border-style: dashed; }
+/* Bulges: a bulged oligo base faces a dashed red slot; extra target bases loop out below the strand. */
+.dx-base.k-bulge { opacity: .7; border-style: dashed; }
+.dx-base.slot.k-bulge { border-color: var(--danger); color: var(--danger); }
+.target .dx-base.ins { top: 9px; border-style: dashed; border-color: var(--danger); }
+.target .dx-base.ins:hover { transform: translateY(-2px); }
+.dx-strand-box { margin: -2px 0 12px; }
+.dx-strand-box textarea { width: 100%; margin-top: 8px; }
+.dx-strand-state { margin-left: 6px; font-weight: 500; color: var(--muted); }
+.dx-strand-state.custom { color: var(--wobble); font-weight: 600; }
+.dx-strand-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.dx-strand-bar .help { margin: 0; }
 .dx-row.bonds .dx-cells { height: 22px; }
 .dx-bond { width: 28px; height: 22px; flex: none; display: flex; justify-content: center; align-items: center; gap: 2.5px; }
 .dx-bond i { display: block; width: 2px; height: 16px; border-radius: 1px; background: var(--muted); opacity: .7; }
