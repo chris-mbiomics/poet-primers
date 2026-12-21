@@ -820,7 +820,7 @@
   const PARAM_LABELS = {
     santalucia1998: "SantaLucia 1998", santalucia2004: "SantaLucia & Hicks 2004", sugimoto1996: "Sugimoto 1996",
     breslauer1986: "Breslauer 1986", chen2012: "Chen 2012", xia1998: "Xia 1998", freier1986: "Freier 1986",
-    sugimoto1995: "Sugimoto 1995", banerjee2020: "Banerjee 2020",
+    sugimoto1995: "Sugimoto 1995", banerjee2020: "Banerjee 2020", xiang2022: "Xiang 2022",
   };
   const PAIR_NAMES = {
     match: "Watson–Crick pair", wobble: "G·U wobble pair", inosine: "inosine pair", mismatch: "mismatch", unpaired: "unpaired",

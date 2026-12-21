@@ -9,7 +9,10 @@ from Bio.SeqUtils import MeltingTemp
 
 from poet_primers.duplex import (
     RNA_DNA_100MM,
+    RNA_DNA_XIANG_MISMATCH,
+    RNA_DNA_XIANG_NN,
     RNA_INOSINE_NN,
+    XIANG_NOTE,
     BindingSiteError,
     DnaParams,
     Hybrid,
@@ -29,6 +32,7 @@ from .helpers import random_dna
 
 ONE_MOLAR = Conditions(oligo_nm=100_000, monovalent_mm=1000, mg_mm=0, dntp_mm=0)
 BANERJEE = RnaDnaParams.BANERJEE_2020
+XIANG = RnaDnaParams.XIANG_2022
 SEQ = "ATGCGTACGTTAGCATGC"
 
 
@@ -295,6 +299,83 @@ def test_banerjee_salt_note() -> None:
     assert "100 mM" in data.notes[0]
     assert analyse_duplex("GGUCGCAAGU", Hybrid.RNA_DNA).params is RnaDnaParams.SUGIMOTO_1995
     assert analyse_duplex("GGTCGCAAGT").params is DnaParams.SANTALUCIA_1998
+
+
+def test_xiang_tables_complete() -> None:
+    comp = str.maketrans("ACGU", "TGCA")
+    assert len(RNA_DNA_XIANG_NN) == 16 and len(RNA_DNA_XIANG_MISMATCH) == 96
+    assert all(k[:2].translate(comp) == k[3:] for k in RNA_DNA_XIANG_NN)
+    kinds: dict[str, int] = {}
+    for key in RNA_DNA_XIANG_MISMATCH:
+        bad = [(r, d) for r, d in zip(key[:2], key[3:], strict=True) if r.translate(comp) != d]
+        assert len(bad) == 1, key
+        kinds[f"r{bad[0][0]}·d{bad[0][1]}"] = kinds.get(f"r{bad[0][0]}·d{bad[0][1]}", 0) + 1
+    assert len(kinds) == 12 and set(kinds.values()) == {8}
+
+
+def test_xiang_matches_hand_sum() -> None:
+    # Xiang et al. (2022) eq. 14: rGAGCAAACGUC/dGACGTCTGCTC (an rA·dC mismatch),
+    # decomposed into initiation plus ten neighbour pairs.
+    rna, dna = "GAGCAAACGUC", "GACGTCTGCTC"
+    steps = ["GA/CT", "AG/TC", "GC/CG", "CA/GT", "AA/TC", "AA/CT", "AC/TG", "CG/GC", "GU/CA"]
+    steps.append("UC/AG")
+    table = RNA_DNA_XIANG_NN | RNA_DNA_XIANG_MISMATCH
+    dh = -3.11 + sum(table[s][0] for s in steps)
+    ds = -18.8 + sum(table[s][1] for s in steps)
+    data = analyse_duplex(rna, Hybrid.RNA_DNA, ONE_MOLAR, params=XIANG, target=dna[::-1])
+    assert data.mismatches == 1 and data.pairs[5] is PairKind.MISMATCH
+    assert (data.thermo.dh, data.thermo.ds) == (pytest.approx(dh), pytest.approx(ds))
+    other = duplex_thermo(dna, Hybrid.DNA_RNA, ONE_MOLAR, rna[::-1], params=XIANG)
+    assert other.tm == pytest.approx(data.thermo.tm)
+    assert data.notes[0] == XIANG_NOTE and "peer-reviewed" in XIANG_NOTE
+
+
+# Xiang et al. (2022) Table 2: dG37 of mismatch trimers (RNA 5'->3' / DNA 3'->5').
+@pytest.mark.parametrize(
+    ("trimer", "dg"),
+    [
+        ("GGC/CTG", -3.06),  # rG·dT
+        ("GUC/CGG", -2.44),  # rU·dG
+        ("GAC/CCG", -1.22),  # rA·dC
+        ("ACA/TCT", 3.28),  # rC·dC
+        ("AGG/TAC", -1.48),  # rG·dA
+        ("UCU/AAA", 2.89),  # rC·dA
+    ],
+)
+def test_xiang_trimers(trimer: str, dg: float) -> None:
+    rna, dna = trimer.split("/")
+    oligo = "GCAUG" + rna + "CAUCG"
+    target = site(oligo, Hybrid.RNA_DNA, p7=dna[1])
+    mismatched = duplex_thermo(oligo, Hybrid.RNA_DNA, ONE_MOLAR, target, params=XIANG)
+    perfect = duplex_thermo(oligo, Hybrid.RNA_DNA, ONE_MOLAR, params=XIANG)
+    # The trimer replaces two Watson-Crick neighbour pairs.
+    comp = rna.translate(str.maketrans("ACGU", "TGCA"))
+    wc = sum(
+        RNA_DNA_XIANG_NN[f"{rna[i : i + 2]}/{comp[i : i + 2]}"][0]
+        - 310.15 * RNA_DNA_XIANG_NN[f"{rna[i : i + 2]}/{comp[i : i + 2]}"][1] / 1000
+        for i in (0, 1)
+    )
+    assert mismatched.dg37 - perfect.dg37 == pytest.approx(dg - wc, abs=0.15)
+
+
+def test_xiang_rejects_uncovered_sites() -> None:
+    rna = "GGUCGCAAGUCC"
+    hybrid = Hybrid.RNA_DNA
+    for changes, message, columns in [
+        ({"p1": "A"}, "terminal mismatch", (1,)),
+        ({"p12": "A"}, "terminal mismatch", (12,)),
+        ({"p5": "A", "p6": "A"}, "adjacent", (5, 6)),
+        ({"p0": "A"}, "dangling", (0,)),
+        ({"p1": "-"}, "unpaired", (1,)),
+    ]:
+        with pytest.raises(BindingSiteError, match=message) as err:
+            analyse_duplex(rna, hybrid, params=XIANG, target=site(rna, hybrid, **changes))
+        assert err.value.columns == columns
+    # Two separated mismatches are fine.
+    data = analyse_duplex(rna, hybrid, params=XIANG, target=site(rna, hybrid, p4="A", p8="G"))
+    assert data.mismatches == 2
+    with pytest.raises(BindingSiteError, match="Banerjee 2020 only covers Watson-Crick"):
+        analyse_duplex(rna, hybrid, params=BANERJEE, target=site(rna, hybrid, p4="A"))
 
 
 # Wright et al. (2018) Table 1: predicted dH, dS and Tm (1 M NaCl, 0.1 mM)

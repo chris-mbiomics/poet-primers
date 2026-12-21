@@ -241,6 +241,12 @@ def test_duplex(client: FlaskClient) -> None:
     assert status == 200 and data["params"] == "banerjee2020"
     assert data["notes"] == []  # default conditions are near 100 mM Na+ equivalent
 
+    body = {"sequence": "ACGUACGGA", "hybrid": "rna/dna", "rna_dna_params": "xiang2022"}
+    body["target"] = "UGCAAGCCU".replace("U", "T")
+    status, data = post(client, "/duplex", body)
+    assert status == 200 and data["params"] == "xiang2022" and data["mismatches"] == 1
+    assert "not been peer-reviewed" in data["notes"][0]
+
     body = {"sequence": "ACGUACGGA", "hybrid": "rna/rna", "rna_params": "xia1998"}
     status, data = post(client, "/duplex", body)
     assert status == 200 and data["params"] == "xia1998"
