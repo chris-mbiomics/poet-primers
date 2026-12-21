@@ -138,6 +138,7 @@ legend { padding: 0 6px; margin-left: -6px; font-weight: 650; }
 
 /* Form controls */
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.grid > .field { justify-content: flex-end; } /* inputs line up when a label wraps */
 .field input, .field select, textarea {
   font: inherit; color: var(--text);
   background: var(--surface);
@@ -631,10 +632,8 @@ button.dx-base:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .access-plot .cls-V { fill: #d1543b; }
 .access-plot .cls-VI { fill: #8f2d2d; }
 .access-plot .hit { stroke: var(--text); stroke-width: 1; opacity: .35; cursor: pointer; }
-.access-plot .hit.best { stroke: var(--accent); opacity: .9; stroke-width: 2; }
 .access-plot .hit.sel { stroke: var(--fwd); opacity: 1; stroke-width: 2.5; }
 .results-table.oligon td.cls { font-weight: 600; }
-.results-table.oligon tr.best td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .results-table.oligon tr.out { opacity: .55; }
 .details.oligon pre { font-family: var(--mono); font-size: 12px; margin: 4px 0 10px; white-space: pre; overflow-x: auto; }
 .details.oligon .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
@@ -667,3 +666,102 @@ button.dx-base:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .rna-scale { display: inline-flex; align-items: center; gap: 6px; }
 .rna-scale .bar { display: inline-block; width: 160px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
 .rnafold-text { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; white-space: pre; }
+
+/* OligoN-Design: matches, settings subgroups */
+.oligo-hits { margin-top: 14px; }
+.oligo-hits .detail-head h3 { margin: 0; }
+.oligo-hits h4 { margin: 0 0 6px; font-size: 13px; }
+.results-table.hits td.ids { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.subgroup { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+legend + .subgroup { border-top: 0; padding-top: 0; margin-top: 0; }
+details.subgroup > summary { font-size: 13px; font-weight: 650; }
+details.subgroup > summary .muted { font-weight: 400; }
+details.subgroup > .grid { margin-top: 8px; }
+.subgroup h4 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
+.subgroup h4 .muted { font-weight: 400; }
+.subgroup .help { margin-top: 6px; }
+[data-needs-map].off { opacity: .45; }
+
+/* Oligo search */
+.search-hits .table-wrap { max-height: 58vh; }
+.results-table.search-hits tbody tr { scroll-margin-top: 32px; }
+.results-table.search-hits td.hit-name { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.results-table.search-hits .hit-id { font-family: var(--mono); }
+.search-hits .help.warn { color: var(--danger); }
+.search-hits h3 { margin-top: 4px; }
+.search-desc { margin: -6px 0 0; color: var(--muted); font-size: 12.5px; word-break: break-word; }
+.site-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.site-card {
+  appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+  border-radius: 8px; padding: 6px 10px; max-width: 100%;
+}
+.site-card.minus { border-left-color: var(--inner); }
+.site-card:hover { background: var(--surface-2); }
+.site-card .site-head { font-size: 12px; color: var(--muted); }
+.site-card pre { margin: 4px 0 0; white-space: pre; overflow-x: auto; }
+.site-card pre b { color: var(--danger); }
+
+.seqview {
+  --sv-row: 18px;
+  --sv-scale: 13px;
+  --sv-ruler: 9px;
+  font: 13px/1 var(--mono);
+  overflow-x: auto;
+  padding: 4px 0;
+}
+.sv-probe { position: absolute; visibility: hidden; white-space: pre; }
+.sv-line { position: relative; padding-bottom: 14px; }
+.sv-row { display: flex; height: var(--sv-row); align-items: center; white-space: pre; }
+.sv-row.sv-scale { height: var(--sv-scale); }
+.sv-row.sv-ruler { height: var(--sv-ruler); }
+/* Sizes in ch must use the map's own font: only inner spans change the font size. */
+.sv-pos { flex: none; width: var(--gutter); display: flex; justify-content: flex-end; align-items: center; color: var(--muted); }
+.sv-n { font-size: 11px; margin-right: 1ch; }
+.sv-end { flex: none; width: 3ch; font: 600 10px var(--sans); color: var(--muted); }
+.sv-pos .sv-end { width: 3ch; text-align: left; }
+.sv-seq + .sv-end { padding-left: .6ch; }
+/* Database sequence: bold on a grey band; complementary strand: brown, plain. */
+.sv-top .sv-seq { font-weight: 650; color: var(--text); background: var(--surface-2); }
+.sv-comp .sv-seq { color: var(--rna-ink); }
+.sv-seq { position: relative; flex: none; height: 100%; display: flex; align-items: center; }
+.sv-site { border-radius: 2px; }
+.sv-site.plus { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.sv-site.minus { background: var(--dna-soft); color: var(--dna-ink); font-weight: 600; }
+.sv-ruler .sv-seq { border-top: 1px solid var(--muted); height: 0; align-self: center; }
+.sv-tick { position: absolute; top: -3px; height: 6px; width: 1px; background: var(--muted); }
+.sv-tick.major { top: -5px; height: 10px; }
+.sv-num { position: absolute; bottom: 0; width: 0; }
+.sv-num i { position: absolute; bottom: 1px; right: -.5ch; font: 10px/1 var(--sans); font-style: normal; color: var(--muted); white-space: nowrap; transform: translateX(50%); }
+.sv-marks {
+  position: absolute; left: var(--gutter); top: var(--sv-scale);
+  height: calc(2 * var(--sv-row) + var(--sv-ruler)); pointer-events: none;
+}
+/* A mismatched base on the matched strand. */
+.sv-site.sv-mis { color: var(--danger); text-decoration: underline 2px; text-underline-offset: 2px; }
+.sv-insert { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--inner); pointer-events: auto; }
+.sv-features { position: relative; margin: 4px 0 0 var(--gutter); }
+.sv-features.above { margin: 2px 0 2px var(--gutter); }
+/* Site arrows carry the oligo's bases, one per sequence column. */
+.sv-feature {
+  position: absolute; height: 18px; line-height: 18px; cursor: default; white-space: pre;
+  background: var(--accent); color: #fff; font-weight: 600;
+}
+.sv-feature.minus { background: var(--inner); }
+.sv-feature::after { content: ""; position: absolute; top: 0; border: 9px solid transparent; }
+.sv-feature.plus::after { left: 100%; border-left: 7px solid var(--accent); border-right: 0; }
+.sv-feature.minus::after { right: 100%; border-right: 7px solid var(--inner); border-left: 0; }
+.sv-feature.plus.cut-end::after, .sv-feature.minus.cut-start::after { content: none; }
+.sv-feature .mm { background: #fff; color: var(--danger); font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--danger); border-radius: 2px; }
+.sv-feat-ins { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: var(--outer); border-radius: 1px; }
+.sv-feature.flash { outline: 3px solid var(--outer); outline-offset: 2px; }
+.sv-gap { color: var(--muted); font: 12px var(--sans); text-align: center; padding: 2px 0 14px; }
+.sv-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; align-items: center; }
+.sv-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.sv-legend b { font-weight: 600; }
+.sw { display: inline-block; width: 18px; height: 10px; border-radius: 2px; }
+.sw-seq { font: 12px/1.4 var(--mono); font-style: normal; padding: 0 3px; border-radius: 2px; }
+.sw-seq.top { font-weight: 650; color: var(--text); background: var(--surface-2); }
+.sw-seq.comp { color: var(--rna-ink); }
+.sw.plus { background: var(--accent); clip-path: polygon(0 0, 70% 0, 100% 50%, 70% 100%, 0 100%); }
+.sw.minus { background: var(--inner); clip-path: polygon(30% 0, 100% 0, 100% 100%, 30% 100%, 0 50%); }
