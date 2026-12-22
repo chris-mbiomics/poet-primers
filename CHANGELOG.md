@@ -5,6 +5,8 @@ All notable changes to POET are listed here. Versions follow
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-22
+
 ### Added
 
 - **Duplex Tm**: bulges in either strand of a DNA/DNA duplex: Tanaka et al.
@@ -278,6 +280,8 @@ All notable changes to POET are listed here. Versions follow
 First release with standalone binaries (Linux AppImage, Windows exe,
 macOS dmg) and the standalone desktop window.
 
+[Unreleased]: https://github.com/chris-mbiomics/poet-primers/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.4.1...v2.5.0
 [2.4.1]: https://github.com/chris-mbiomics/poet-primers/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/chris-mbiomics/poet-primers/compare/v2.3.2...v2.4.0
